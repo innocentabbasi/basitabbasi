@@ -3842,9 +3842,10 @@ Object.assign(ACTIONS, {
 'adm-access'(el) {
     const u = (S.admin.users || []).find((x) => x.id === el.dataset.id) || { id: el.dataset.id, access: 'full', perms: {} };
     modal(`<form data-form="adminAccess" data-id="${esc(u.id)}" novalidate>${modalHead('Access')}<div class="modal-b"><div id="a-err"></div>
-      <p style="margin-top:0">Access for <b>${esc(el.dataset.name)}</b>:</p>${permFields(u)}
+      <p style="margin-top:0">Access for <b>${esc(el.dataset.name)}</b>:</p><div class="field"><label>Role</label><select class="input" name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div>${permFields(u)}
       <div class="field" style="margin-top:14px"><label>Access Till Date</label><input class="input" type="date" name="access_until" value="${esc(u.access_until || '')}"><span class="hint">Khali chhorein to unlimited access.</span></div></div>
       <div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+    const roleSelect = $('#modal-root select[name=role]'); if (roleSelect) roleSelect.value = u.role || 'member';
     syncPermBox($('#modal-root form'));
   },
 'gen-pass'() { $('#a-pass').value = genPassword(); },
@@ -3940,6 +3941,7 @@ async adminAccess(form) {
     const fd = new FormData(form);
     const access = String(fd.get('access')) === 'cars_view' ? 'cars_view' : 'full';
     try {
+      await adminCall({ action: 'set_role', id: form.dataset.id, role: String(fd.get('role') || 'member') });
       await adminCall({ action: 'set_access', id: form.dataset.id, access });
       await adminCall({ action: 'set_perms', id: form.dataset.id, perms: access === 'full' ? readPerms(form) : {} });
       await adminCall({ action: 'set_access_until', id: form.dataset.id, access_until: String(fd.get('access_until') || '') || null });
