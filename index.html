@@ -1164,8 +1164,8 @@ async function loadAll() {
     if (!S.ui.summaryStart) S.ui.summaryStart = store.get('hk-start') || '';
     routeFromHash();
     renderApp();
-    window.hkMaybePinGate?.();
     showWelcomeScreen();
+    window.hkMaybePinGate?.();
     const conflict = queued.find((x) => x.conflict && !x.prompted);
     if (conflict) {
       // Keep the prompt repeatable if the user closes it without choosing a version.
@@ -4130,7 +4130,7 @@ function settingsPage() {
     `, 'clear delete remove entries loans cars payments recycle bin')}
     ${section('About', `
       <p><b>Hisab Kitab</b></p><p class="muted">Version 2.0</p>
-      <p><a href="mailto:support@hisabkitab.app">Help &amp; Support</a></p>
+      <p>Help &amp; Support: Contact your app administrator.</p>
     `, 'about app name version help support')}
     ${section('Sync Status', `
       <p class="muted" style="margin-top:0">Last successful online refresh / sync</p>
@@ -4219,6 +4219,7 @@ Object.assign(ACTIONS, {
     modal(`<div>${modalHead('Clear All Data')}<div class="modal-b"><p>Are You Sure? All Data Will Be Deleted</p><p class="hint">Your login, profile, settings and app configuration will be kept.</p></div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button type="button" class="btn danger" data-act="confirm-clear-all">Delete</button></div></div>`);
   },
   async 'confirm-clear-all'() {
+    if (!navigator.onLine) throw new Error('Clear All Data requires an internet connection. Please connect and try again.');
     const uid = S.user.id;
     const tasks = [
       ['partner_profit_paid', q => q.eq('user_id', uid)],
@@ -4272,6 +4273,9 @@ document.addEventListener('change', async e => {
 document.addEventListener('click', e => {
   const bg=e.target.closest('#modal-root .backdrop[data-pin-required="1"]');
   if (bg && e.target===bg) e.stopImmediatePropagation();
+}, true);
+document.addEventListener('keydown', e => {
+  if ($('#modal-root .backdrop[data-pin-required="1"]') && (e.key==='Escape' || e.key==='Tab')) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 
 Object.assign(ACTIONS, {
