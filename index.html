@@ -171,6 +171,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge.out { background: var(--out-bg); color: var(--out); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 
+.hk-sync-status { font-size: 12px; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--soft); }
+.hk-sync-status.offline { background: #7a2e0e; color: #fff; border-color: transparent; }
+.hk-sync-status button { border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; font-weight: 700; margin-left: 6px; }
 /* tables */
 .tbl-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
@@ -1056,6 +1059,7 @@ async function loadAll() {
     S.txns = t;
     enrich();
     await loadBiz();
+    if (window.HKOffline && navigator.onLine) window.HKOffline.markSync(S.user.id);
     if (!S.ui.summaryStart) S.ui.summaryStart = store.get('hk-start') || '';
     routeFromHash();
     renderApp();
@@ -2130,18 +2134,34 @@ async entry(form) {
     };
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
+    if (window.HKOffline && (!navigator.onLine || String(id || '').startsWith('offline:'))) {
+      try {
+        const saved = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id });
+        S.txns = id
+          ? S.txns.map((t) => (t.id === id ? saved : t))
+          : [...S.txns, saved];
+        enrich(); closeModal(); renderApp();
+        toast(id ? 'Entry updated — sync pending' : 'Entry saved offline — sync pending');
+        return;
+      } catch (e) { btn.disabled = false; return showErr('f-err', e.message || 'Offline save failed.'); }
+    }
     const q = id
       ? sb.from('transactions').update(payload).eq('id', id).select().single()
       : sb.from('transactions').insert(payload).select().single();
     const { data, error } = await q;
     if (error) {
+      if (window.HKOffline && /fetch|network|offline|failed to fetch|load failed/i.test(String(error.message || error))) {
+        try {
+          const saved = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id });
+          S.txns = id ? S.txns.map((t) => (t.id === id ? saved : t)) : [...S.txns, saved];
+          enrich(); closeModal(); renderApp(); toast('Connection dropped — entry saved offline'); return;
+        } catch (qe) { /* show the original server error below */ }
+      }
       btn.disabled = false;
       return showErr('f-err', error.message);
     }
-    S.txns = id ? S.txns.map((t) => (t.id === id ? data : t)) : [...S.txns, data];
-    enrich();
-    closeModal();
-    renderApp();
+    S.txns = id ? S.txns.map((t) => (t.id === id ? { ...t, ...data } : t)) : [...S.txns, data];
+    enrich(); closeModal(); renderApp();
     toast(id ? 'Entry updated' : 'Entry saved');
   },
 });
@@ -2350,15 +2370,22 @@ async loan(form) {
         txn_date: date, category_id: cat.id, party, description: String(fd.get('desc') || '').trim() || null,
         credit: isCredit ? amount : 0, debit: isCredit ? 0 : amount,
       };
-      const { data, error } = id
-        ? await sb.from('transactions').update(payload).eq('id', id).select().single()
-        : await sb.from('transactions').insert(payload).select().single();
+      let data, error;
+      if (window.HKOffline && (!navigator.onLine || String(id || '').startsWith('offline:'))) {
+        data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id });
+      } else {
+        const result = id
+          ? await sb.from('transactions').update(payload).eq('id', id).select().single()
+          : await sb.from('transactions').insert(payload).select().single();
+        data = result.data; error = result.error;
+        if (error && window.HKOffline && /fetch|network|offline|failed to fetch|load failed/i.test(String(error.message || error))) {
+          data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id }); error = null;
+        }
+      }
       if (error) throw error;
-      S.txns = id ? S.txns.map((t) => (t.id === id ? data : t)) : [...S.txns, data];
-      enrich();
-      closeModal();
-      renderApp();
-      toast('Saved');
+      S.txns = id ? S.txns.map((t) => (t.id === id ? { ...t, ...data } : t)) : [...S.txns, data];
+      enrich(); closeModal(); renderApp();
+      toast(navigator.onLine ? 'Saved' : 'Saved offline — sync pending');
     } catch (e) {
       btn.disabled = false;
       showErr('f-err', e.message || String(e));
@@ -2854,11 +2881,17 @@ async function saveEntry(form, kind) {
   const payload = { partner_name: name, amount, note: note || null, [isInv ? 'entry_date' : 'pay_date']: date };
   const btn = form.querySelector('button[type=submit]');
   btn.disabled = true;
-  const q = id ? sb.from(table).update(payload).eq('id', id).select().single() : sb.from(table).insert(payload).select().single();
-  const { data, error } = await q;
-  if (error) {
-    btn.disabled = false;
-    return showErr('f-err', error.message);
+  let data, error;
+  if (window.HKOffline && (!navigator.onLine || String(id || '').startsWith('offline:'))) {
+    try { data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id, table: table }); }
+    catch (e) { btn.disabled = false; return showErr('f-err', e.message || 'Offline save failed.'); }
+  } else {
+    const q = id ? sb.from(table).update(payload).eq('id', id).select().single() : sb.from(table).insert(payload).select().single();
+    const result = await q; data = result.data; error = result.error;
+    if (error && window.HKOffline && /fetch|network|offline|failed to fetch|load failed/i.test(String(error.message || error))) {
+      try { data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id, table: table }); error = null; } catch (e) { /* report original error */ }
+    }
+    if (error) { btn.disabled = false; return showErr('f-err', error.message); }
   }
   const key = isInv ? 'invHist' : 'payments';
   S[key] = id ? S[key].map((v) => (v.id === id ? data : v)) : [...S[key], data];
@@ -2999,7 +3032,14 @@ async 'cpay-mode'(el) {
     const text = partnerStatement(el.dataset.name);
     modal(`${modalHead('Partner statement')}<div class="modal-b"><div class="cred" id="cred" style="white-space:pre-wrap">${esc(text)}</div>
       <p class="hint">Copy karke seedha WhatsApp mein paste karein.</p></div>
-      <div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn primary" data-act="copy-cred">Copy</button></div>`);
+      <div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn" data-act="partner-stmt-print" data-name="${esc(el.dataset.name)}">Print / Save PDF</button><button class="btn primary" data-act="copy-cred">Copy</button></div>`);
+  },
+'partner-stmt-print'(el) {
+    const text = partnerStatement(el.dataset.name);
+    const w = window.open('', '_blank');
+    if (!w) return toast('Print window blocked. Browser pop-ups allow karein.', 'error');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Partner Statement</title><style>body{font:16px/1.6 Arial,sans-serif;padding:28px;color:#111}pre{white-space:pre-wrap;font:inherit}@media print{button{display:none}}</style></head><body><pre>' + String(text).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}) + '</pre><button onclick="window.print()">Print / Save as PDF</button><scr'+'ipt>window.onload=function(){window.print()}<'+'/scr'+'ipt></body></html>');
+    w.document.close();
   },
 });
 
@@ -3782,6 +3822,7 @@ function buildBackup() {
     partner_invest_log: [...S.invHist, ...S.bin.inv],
     partner_profit_paid: [...S.payments, ...S.bin.pay],
     partner_investments_old: S.invest,
+    offline_pending_transactions: window.HKOffline ? window.HKOffline.exportQueue(S.user.id) : [],
   };
 }
 
@@ -3823,6 +3864,11 @@ function settingsPage() {
       <p class="muted" style="margin-top:0">Poora data (Exp &amp; Inc, loan, cars, gari ki payments, investment, profit payments aur Recycle bin) ek file mein download hota hai. Isay sambhal kar rakhein.</p>
       <button class="btn primary" data-act="backup">${ico('download')} Backup download</button>
     </div></section>` : ''}
+    <section class="card"><div class="card-h"><h2>Offline &amp; Sync</h2></div><div class="card-b">
+      <p style="margin-top:0"><b>Pending entries:</b> <span id="hk-pending-count">${window.HKOffline ? window.HKOffline.pendingCount(S.user.id) : 0}</span></p>
+      <p class="muted">Last successful sync: <b>${window.HKOffline ? esc(window.HKOffline.lastSync(S.user.id) || 'Not synced yet') : 'Not available'}</b></p>
+      <button class="btn" data-act="hk-sync-now" ${navigator.onLine ? '' : 'disabled'}>Sync now</button>
+    </div></section>
     ${feat('xlsx') ? `<section class="card"><div class="card-h"><h2>Your data</h2></div><div class="card-b">
       <p class="muted" style="margin-top:0">Download everything as one Excel workbook with Summary, Exp &amp; Inc, Receivable, Returnable and Diamond Car Zone sheets.</p>
       ${feat('xlsx') ? `<button class="btn" data-act="export-all">${ico('download')} Download full report (Excel)</button>` : ''}
@@ -3831,6 +3877,14 @@ function settingsPage() {
 }
 
 Object.assign(ACTIONS, {
+async 'hk-sync-now'() {
+    if (!window.HKOffline) return toast('Offline sync is unavailable.', 'error');
+    if (!navigator.onLine) return toast('Internet connection nahi hai.', 'error');
+    const result = await window.HKOffline.sync(S.user.id);
+    if (result.error) toast(result.error, 'error');
+    else toast(result.synced ? `${result.synced} pending entries synced` : 'Everything is up to date');
+    if (result.synced) await loadAll(); else renderApp();
+  },
 backup() {
     const blob = new Blob([JSON.stringify(buildBackup(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -3887,6 +3941,87 @@ async password(form) {
   function idbPut(k, v) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(v, k); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }); }
   function hkCacheClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () {}); }
 
+  /* Local-first transaction queue. Each new row receives a stable UUID so a
+     retry after a lost response cannot create a second copy. */
+  var HK_QUEUE_KEY = 'hk-offline-transaction-queue-v1';
+  function hkQueueRead() { try { var q = JSON.parse(localStorage.getItem(HK_QUEUE_KEY) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
+  function hkQueueWrite(q) { localStorage.setItem(HK_QUEUE_KEY, JSON.stringify(q)); }
+  function hkAuth() {
+    try { var ref = new URL(SUPABASE_URL).hostname.split('.')[0]; var raw = JSON.parse(localStorage.getItem('sb-' + ref + '-auth-token') || 'null'); return raw && (raw.access_token || (raw.currentSession && raw.currentSession.access_token)); } catch (e) { return null; }
+  }
+  function hkUuid() { return (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) { var r = Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); }); }
+  function hkPending(uid) { return hkQueueRead().filter(function(x) { return x.uid === uid; }).length; }
+  function hkLastSync(uid) { try { var v = localStorage.getItem('hk-last-sync-' + uid); return v ? new Date(Number(v)).toLocaleString() : ''; } catch (e) { return ''; } }
+  function hkMarkSync(uid) { if (uid) localStorage.setItem('hk-last-sync-' + uid, String(Date.now())); }
+  async function hkEnqueue(arg) {
+    var q = hkQueueRead(), uid = arg.userId, id = arg.id, payload = arg.payload;
+    if (!uid) throw new Error('Login session missing.');
+    if (id && String(id).indexOf('offline:') === 0) {
+      var localId = String(id).slice(8), old = q.find(function(x) { return x.uid === uid && x.qid === localId; });
+      if (old) old.payload = payload;
+      else q.push({ qid: localId, uid: uid, table: arg.table || 'transactions', op: 'insert', payload: payload, created: Date.now() });
+      hkQueueWrite(q); return Object.assign({ id: 'offline:' + localId, created_at: new Date().toISOString() }, payload);
+    }
+    if (id) {
+      var existing = q.find(function(x) { return x.uid === uid && (x.table || 'transactions') === (arg.table || 'transactions') && x.op === 'update' && x.id === id; });
+      if (existing) existing.payload = payload;
+      else q.push({ qid: hkUuid(), uid: uid, table: arg.table || 'transactions', op: 'update', id: id, payload: payload, created: Date.now() });
+      hkQueueWrite(q); return Object.assign({ id: id, created_at: new Date().toISOString() }, payload);
+    }
+    var qid = hkUuid();
+    q.push({ qid: qid, uid: uid, table: arg.table || 'transactions', op: 'insert', payload: payload, created: Date.now() });
+    hkQueueWrite(q);
+    return Object.assign({ id: 'offline:' + qid, created_at: new Date().toISOString() }, payload);
+  }
+  async function hkSync(uid) {
+    if (!navigator.onLine) return { synced: 0, error: 'Internet connection nahi hai.' };
+    var token = hkAuth(); if (!token) return { synced: 0, error: 'Login session available nahi. Online login karein.' };
+    var q = hkQueueRead(), mine = q.filter(function(x) { return x.uid === uid; }), synced = 0;
+    for (var item of mine) {
+      var headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+      var table = item.table || 'transactions';
+      var url = SUPABASE_URL + '/rest/v1/' + encodeURIComponent(table);
+      try {
+        if (item.op === 'insert') {
+          if (table === 'transactions') {
+            var already = await fetch(url + '?select=id&id=eq.' + encodeURIComponent(item.qid), { headers: headers });
+            if (already.ok && (await already.json()).length) { q = q.filter(function(x) { return x.qid !== item.qid; }); hkQueueWrite(q); synced++; continue; }
+          }
+          // Detect a matching row before replay. User explicitly confirms if one exists.
+          if (table === 'transactions') {
+            var du = new URL(url); du.searchParams.set('select', 'id');
+            du.searchParams.set('txn_date', 'eq.' + item.payload.txn_date);
+            du.searchParams.set('category_id', 'eq.' + item.payload.category_id);
+            du.searchParams.set('credit', 'eq.' + item.payload.credit);
+            du.searchParams.set('debit', 'eq.' + item.payload.debit);
+            if (item.payload.party) du.searchParams.set('party', 'eq.' + item.payload.party); else du.searchParams.set('party', 'is.null');
+            du.searchParams.set('limit', '1');
+            var dr = await fetch(du.toString(), { headers: headers });
+            if (dr.ok) {
+              var matches = await dr.json();
+              if (matches.length && !window.confirm('Online par milti-julti entry mojood hai. Kya phir bhi offline wali entry sync karni hai?')) continue;
+            }
+          }
+          // Stable client id makes repeated POST attempts idempotent.
+          var body = Object.assign({ id: item.qid }, item.payload);
+          var r = await fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+          if (!r.ok && r.status !== 409) throw new Error((await r.text()) || 'Sync failed');
+          if (r.status === 409) {
+            var chk = await fetch(url + '?select=id&id=eq.' + encodeURIComponent(item.qid), { headers: headers });
+            if (!chk.ok || !(await chk.json()).length) throw new Error('Duplicate conflict; please review this entry online.');
+          }
+        } else {
+          var u = await fetch(url + '?id=eq.' + encodeURIComponent(item.id), { method: 'PATCH', headers: headers, body: JSON.stringify(item.payload) });
+          if (!u.ok) throw new Error((await u.text()) || 'Update sync failed');
+        }
+        q = q.filter(function(x) { return x.qid !== item.qid; }); hkQueueWrite(q); synced++;
+      } catch (e) { return { synced: synced, error: 'Sync ruk gaya: ' + (e.message || e) }; }
+    }
+    if (synced) hkMarkSync(uid);
+    return { synced: synced, pending: hkPending(uid) };
+  }
+  window.HKOffline = { enqueue: hkEnqueue, sync: hkSync, pendingCount: hkPending, lastSync: hkLastSync, markSync: hkMarkSync, exportQueue: function(uid) { return hkQueueRead().filter(function(x) { return x.uid === uid; }); } };
+
   var bar = null, offlineShown = false, oldest = 0;
   function barEl() {
     if (bar) return bar;
@@ -3895,17 +4030,28 @@ async password(form) {
     document.body.appendChild(bar); return bar;
   }
   function showOffline(ts) {
-    if (ts && (!oldest || ts < oldest)) oldest = ts;
+    if (ts && ts > oldest) oldest = ts;
     var t = oldest ? new Date(oldest).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     var b = barEl(); offlineShown = true; b.onclick = null;
-    b.textContent = 'Offline: saved data dikh raha hai' + (t ? ' (aakhri update ' + t + ')' : '') + '. Naya data ya badlav internet aane par.';
+    b.textContent = 'Aap OFFLINE hain — Aakhri Update: ' + (t || 'available cached data') + '. Nayi entries local save hongi aur internet aane par sync hongi.';
     b.style.display = 'block';
   }
   function hideBar() { if (bar) bar.style.display = 'none'; offlineShown = false; oldest = 0; }
-  window.addEventListener('online', function () {
-    if (!offlineShown) return;
-    var b = barEl(); b.textContent = 'Internet wapis aa gaya. Naya data lene ke liye yahan tap karein.'; b.style.background = '#0b6b5f'; b.onclick = function () { location.reload(); };
+  function networkBar() {
+    var b = barEl();
+    if (!navigator.onLine) { var ss = hkStoredSession(); var pc = ss && ss.user ? hkPending(ss.user.id) : 0; b.textContent = 'Aap OFFLINE hain — Aakhri Update: ' + (oldest ? new Date(oldest).toLocaleString() : 'cached data') + ' · Pending entries: ' + pc + ' · Internet aate hi sync hongi.'; b.style.background = '#7a2e0e'; b.style.display = 'block'; offlineShown = true; return; }
+    b.style.background = '#0b6b5f'; b.textContent = 'Internet connected — data update aur pending sync ho raha hai…'; b.style.display = 'block';
+  }
+  window.addEventListener('offline', networkBar);
+  window.addEventListener('online', async function () {
+    networkBar();
+    var sess = hkStoredSession(); var uid = sess && sess.user && sess.user.id;
+    if (uid) { var r = await hkSync(uid); if (r.error) { var b = barEl(); b.textContent = 'Internet connected — ' + r.error; } }
+    // Refresh the app automatically after connectivity returns; this also
+    // replaces optimistic offline rows with authoritative server rows.
+    setTimeout(function () { location.reload(); }, 350);
   });
+  window.addEventListener('load', function () { if (!navigator.onLine) networkBar(); });
 
   var offlineErr = function () { return new Response(JSON.stringify({ message: 'Internet nahi hai: offline mode mein save ya badlav nahi ho sakta.' }), { status: 503, headers: { 'Content-Type': 'application/json' } }); };
 
