@@ -419,7 +419,24 @@ html.np-export [data-act="export-all"], html.np-export [data-act="export-page"],
 .nav a .codebtn:hover { opacity: 1; background: rgba(255,255,255,.12); }
 html[data-side="slim"] .nav a .codebtn { display: none; }
 
-  </style>
+  
+/* Dual business branding on the dashboard */
+.dual-brand-header{display:grid;grid-template-columns:minmax(72px,1fr) minmax(0,2fr) minmax(72px,1fr);align-items:center;gap:12px;padding:14px 28px;background:var(--card);border-bottom:1px solid var(--line);text-align:center}
+.dual-brand-logo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;font-weight:700;font-size:12px;color:var(--muted)}
+.dual-brand-logo img{width:58px;height:48px;object-fit:contain}
+.dual-brand-logo small{max-width:100%;overflow-wrap:anywhere;font-size:11px}
+.dual-brand-title{font-size:clamp(17px,3vw,25px);font-weight:800;line-height:1.2;overflow-wrap:anywhere;color:var(--text)}
+.dual-brand-placeholder{display:grid;place-items:center;width:58px;height:48px;border-radius:10px;background:var(--soft);color:var(--muted);font-size:11px}
+.hk-welcome{position:fixed;inset:0;z-index:99990;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 20%,#1c8277,#082d30 72%);color:#fff;text-align:center;animation:hk-welcome-in .25s ease-out}
+.hk-welcome-inner{width:min(620px,100%)}
+.hk-welcome h1{font-size:clamp(25px,6vw,42px);margin:20px 0 28px;color:#fff}
+.hk-welcome-logos{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center}
+.hk-welcome-logo img{width:min(36vw,190px);height:min(36vw,190px);object-fit:contain;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:22px;padding:12px}
+.hk-welcome-logo div{font-size:clamp(15px,3vw,20px);font-weight:700;margin-top:10px;overflow-wrap:anywhere}
+.hk-welcome-placeholder{width:min(36vw,190px);height:min(36vw,190px);margin:auto;display:grid;place-items:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:22px;font-size:18px;font-weight:700}
+@keyframes hk-welcome-in{from{opacity:0}to{opacity:1}}
+@media(max-width:600px){.dual-brand-header{padding:10px 12px;gap:6px}.dual-brand-logo img{width:44px;height:38px}.dual-brand-placeholder{width:44px;height:38px}.dual-brand-title{font-size:17px}.hk-welcome-logos{gap:12px}}
+</style>
 </head>
 <body>
   <div id="app"><div class="boot"><div class="spinner"></div></div></div>
@@ -1114,6 +1131,7 @@ async function loadAll() {
     if (!S.ui.summaryStart) S.ui.summaryStart = store.get('hk-start') || '';
     routeFromHash();
     renderApp();
+    showWelcomeScreen();
     const conflict = queued.find((x) => x.conflict && !x.prompted);
     if (conflict) {
       // Keep the prompt repeatable if the user closes it without choosing a version.
@@ -1169,6 +1187,7 @@ function routeFromHash() {
 
 function shell(content) {
   const r = ROUTES.find((x) => x.id === S.route);
+  const dualBrandHeader = S.route === 'summary' ? `<section class="dual-brand-header"><div class="dual-brand-logo">${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo">` : '<span class="dual-brand-placeholder">Shop</span>'}<small>${esc(CFG.shop_name || 'Shop')}</small></div><div class="dual-brand-title">${esc(CFG.showroom_name || 'Showroom')}</div><div class="dual-brand-logo">${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo">` : '<span class="dual-brand-placeholder">Showroom</span>'}<small>${esc(CFG.showroom_name || 'Showroom')}</small></div></section>` : '';
   const nav = visibleRoutes()
     .map((x) => `<a href="#/${x.id}" class="${x.id === S.route ? 'active' : ''}" data-act="nav" title="${esc(rLabel(x))}">${routeIco(x)}<span>${esc(rLabel(x))}</span>${isAdmin() && !x.partner ? `<span class="codebtn" role="button" data-act="code-edit" data-page="${x.id}" title="Is page ka code">&lt;/&gt;</span>` : ''}</a>`).join('');
   const name = S.profile?.full_name || S.user?.email || '';
@@ -1186,6 +1205,7 @@ function shell(content) {
     </aside>
     <div class="scrim" data-act="toggle-nav"></div>
     <div class="main">
+      ${dualBrandHeader}
       <header class="top">
         <button class="btn icon menu-btn" data-act="toggle-nav" aria-label="Menu">${ico('menu')}</button>
         <h1>${esc((CFG.menu[r.id] && CFG.menu[r.id].label) || r.title)}</h1>
@@ -1198,6 +1218,17 @@ function shell(content) {
       ${bnav}
     </div>
   </div>`;
+}
+
+function showWelcomeScreen() {
+  if (S.ui.welcomeShown || !S.user || !S.profile || S.route !== 'summary') return;
+  S.ui.welcomeShown = true;
+  const logo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder">${esc(label)}</div>`;
+  const el = document.createElement('div');
+  el.className = 'hk-welcome';
+  el.innerHTML = `<div class="hk-welcome-inner"><div class="hk-welcome-logos"><div class="hk-welcome-logo">${logo(CFG.shop_logo, CFG.shop_name || 'Shop')}<div>${esc(CFG.shop_name || 'Shop')}</div></div><div class="hk-welcome-logo">${logo(CFG.showroom_logo, CFG.showroom_name || 'Showroom')}<div>${esc(CFG.showroom_name || 'Showroom')}</div></div></div><h1>${esc(CFG.showroom_name || CFG.name || 'Welcome')}</h1></div>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
 }
 
 function renderApp() {
@@ -1411,7 +1442,7 @@ function exportPage(key) {
 
 const ACTIONS = {};
 
-const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false };
+const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false };
 
 const COLOR_DEF = { brand: '#0b6b5f', brand2: '#0f8a79', side: '#0b2a2e', inc: '#0b7a4f', exp: '#c8372d', dbrand: '#2bb5a1', dbrand2: '#4cc9b6', dside: '#08181b', login_bg: '#0b6b5f' };
 
@@ -1964,7 +1995,7 @@ sb.auth.onAuthStateChange((event) => {
 (async function boot() {
   applyCfg(CFG);
   applyTheme();
-  loadCfg();
+  await loadCfg();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (S.user && S.profile && !store.get('hk-theme')) renderApp(); });
   let { data: { session } } = await sb.auth.getSession();
   if (!session) session = hkStoredSession(); // offline: token may be expired, saved login is still used
@@ -3829,6 +3860,11 @@ function sitePage() {
   ${sec('Features on / off', `<p class="hint" style="margin-top:0">Tick = on. Band karne par sirf screen se hat-ta hai, data aur balance ka hisab wahi rehta hai. Ye security nahi hai.</p><div class="grid g2">${FEATS.map(([k, t]) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="f_${k}" ${feat(k) ? 'checked' : ''}> <span>${t}</span></label>`).join('')}</div>`)}
   ${sec('Themes &amp; dark mode colors', `<div class="page-actions" style="margin:0 0 12px"><select class="input" id="preset-sel" style="width:auto">${Object.entries(PRESETS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select><button type="button" class="btn" data-act="theme-preset">Apply theme</button></div>
     <p class="hint" style="margin-top:0">Dark mode ke liye alag colors (khali/default = light wale hi chalte hain):</p><div class="grid g3">${col('dbrand', 'Dark: main color')}${col('dbrand2', 'Dark: highlight')}${col('dside', 'Dark: sidebar')}</div>`)}
+  ${sec('Logo aur Naam', `<p class="hint" style="margin-top:0">Shop aur Showroom ke naam aur logos yahan se badlein. Save karte hi Dashboard header aur Welcome Screen dono update ho jayenge.</p><div class="grid g2">
+    <div class="field"><label>Shop ka naam</label><input class="input" name="shop_name" value="${esc(c.shop_name || '')}" placeholder="Shop name"></div>
+    <div class="field"><label>Showroom ka naam</label><input class="input" name="showroom_name" value="${esc(c.showroom_name || '')}" placeholder="Showroom name"></div>
+    <div class="field"><label>Shop ka logo (100 KB tak)</label><img id="pv-shop_logo" alt="" src="${esc(c.shop_logo || '')}" style="max-height:90px;max-width:100%;object-fit:contain;display:${c.shop_logo ? 'block' : 'none'};margin-bottom:6px"><input type="hidden" name="shop_logo" value="${esc(c.shop_logo || '')}"><input type="file" id="shop-logo-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"><button type="button" class="btn sm" data-act="img-clear" data-k="shop_logo" style="margin-top:6px">Remove shop logo</button></div>
+    <div class="field"><label>Showroom ka logo (100 KB tak)</label><img id="pv-showroom_logo" alt="" src="${esc(c.showroom_logo || '')}" style="max-height:90px;max-width:100%;object-fit:contain;display:${c.showroom_logo ? 'block' : 'none'};margin-bottom:6px"><input type="hidden" name="showroom_logo" value="${esc(c.showroom_logo || '')}"><input type="file" id="showroom-logo-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"><button type="button" class="btn sm" data-act="img-clear" data-k="showroom_logo" style="margin-top:6px">Remove showroom logo</button></div></div>`)}
   ${sec('Logo &amp; login page', `<div class="grid g2">
     <div class="field"><label>Logo (100 KB tak)</label><img id="pv-logo" alt="" src="${esc(c.logo)}" style="max-height:48px;display:${c.logo ? 'block' : 'none'};margin-bottom:6px"><input type="hidden" name="logo" value="${esc(c.logo)}"><input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"><button type="button" class="btn sm" data-act="img-clear" data-k="logo" style="margin-top:6px">Remove logo</button></div>
     <div class="field"><label>Login page picture (100 KB tak)</label><img id="pv-login_img" alt="" src="${esc(c.login_img)}" style="max-height:48px;display:${c.login_img ? 'block' : 'none'};margin-bottom:6px"><input type="hidden" name="login_img" value="${esc(c.login_img)}"><input type="file" id="login-img-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"><button type="button" class="btn sm" data-act="img-clear" data-k="login_img" style="margin-top:6px">Remove picture</button></div>
@@ -3853,7 +3889,7 @@ function sitePage() {
 
 function siteRead(form) {
   const fd = new FormData(form), g = (n) => String(fd.get(n) ?? '').trim(), c = cfgMerge({});
-  c.name = g('name') || CFG_DEF.name; c.tag = g('tag'); c.cur = g('cur') || CFG_DEF.cur;
+  c.name = g('name') || CFG_DEF.name; c.tag = g('tag'); c.shop_name = g('shop_name').slice(0, 80); c.showroom_name = g('showroom_name').slice(0, 80); c.shop_logo = isImg(g('shop_logo')) ? g('shop_logo') : ''; c.showroom_logo = isImg(g('showroom_logo')) ? g('showroom_logo') : ''; c.cur = g('cur') || CFG_DEF.cur;
   c.login_title = g('login_title') || CFG_DEF.login_title; c.login_text = g('login_text') || CFG_DEF.login_text;
   for (const k of Object.keys(COLOR_DEF)) { const x = g(k).toLowerCase(); c[k] = isHex(x) && x !== COLOR_DEF[k] ? x : ''; }
   c.font = Object.prototype.hasOwnProperty.call(FONTS, g('font')) ? g('font') : 'system';
@@ -3925,14 +3961,14 @@ async function loadSiteHist() {
 
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (!t || !/^(logo|login-img)-file$/.test(t.id || '')) return;
+  if (!t || !/^(logo|login-img|shop-logo|showroom-logo)-file$/.test(t.id || '')) return;
   const f = t.files && t.files[0];
   if (!f) return;
   if (!/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(f.type)) { toast('Sirf PNG, JPG, WEBP, GIF ya SVG image chalegi.', 'error'); t.value = ''; return; }
   if (f.size > 102400) { toast('Image 100 KB se chhoti honi chahiye.', 'error'); t.value = ''; return; }
   const rd = new FileReader();
   rd.onload = () => {
-    const form = t.closest('form'), k = t.id === 'logo-file' ? 'logo' : 'login_img', h = form && form.elements[k];
+    const form = t.closest('form'), k = ({'logo-file':'logo','login-img-file':'login_img','shop-logo-file':'shop_logo','showroom-logo-file':'showroom_logo'})[t.id], h = form && form.elements[k];
     if (!h) return;
     h.value = String(rd.result);
     const pv = $(`#pv-${k}`); if (pv) { pv.src = h.value; pv.style.display = 'block'; }
