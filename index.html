@@ -1137,7 +1137,8 @@ async function hkSyncPendingTxns({refresh=false}={}) {
   } finally { S.ui.syncing=false; }
 }
 async function loadAll() {
-  $('#app').innerHTML = '<div class="boot"><div class="spinner"></div></div>';
+  const loadingName = S.profile?.full_name || S.user?.user_metadata?.full_name || S.user?.email || '';
+  $('#app').innerHTML = `<div class="boot" style="min-height:100vh;padding:24px"><div style="text-align:center;max-width:360px"><div style="font-size:28px;font-weight:800;color:var(--brand)">Welcome${loadingName ? ', ' + esc(loadingName) : ''}</div><p class="muted" style="margin:8px 0 20px">Hisab Kitab is getting ready…</p><div class="spinner" style="margin:auto"></div></div></div>`;
   try {
     await hkSyncPendingTxns();
     const queueKey = 'hk-pending-txns-' + S.user.id;
@@ -1169,6 +1170,13 @@ async function loadAll() {
     enrich();
     await loadBiz();
     if (store.get('hk-bin-auto-30') !== '0') await purgeExpiredBin();
+    try {
+      localStorage.setItem('hk-offline-snapshot-' + S.user.id, JSON.stringify({
+        saved_at: new Date().toISOString(), profile: S.profile, cats: S.cats, txns: S.txns,
+        bin: S.bin, cars: S.cars, invest: S.invest, invHist: S.invHist,
+        payments: S.payments, carPay: S.carPay
+      }));
+    } catch (snapshotErr) { console.warn('Offline snapshot could not be saved', snapshotErr); }
     if (navigator.onLine && !JSON.parse(localStorage.getItem(queueKey) || '[]').length) store.set('hk-last-sync-' + S.user.id, new Date().toISOString());
     if (!S.ui.summaryStart) S.ui.summaryStart = store.get('hk-start') || '';
     routeFromHash();
@@ -1181,11 +1189,38 @@ async function loadAll() {
       modal(`${modalHead('Offline edit conflict')}<div class="modal-b"><p style="margin:0">This entry was changed on the server while your phone was offline. Do you want to keep your offline edit, or use the latest server version?</p></div><div class="modal-f"><button class="btn" data-act="offline-conflict-discard" data-id="${esc(conflict.id)}">Use server version</button><button class="btn primary" data-act="offline-conflict-keep" data-id="${esc(conflict.id)}">Keep my offline edit</button></div>`);
     }
   } catch (e) {
+    let snap = null;
+    try { snap = JSON.parse(localStorage.getItem('hk-offline-snapshot-' + S.user.id) || 'null'); } catch { snap = null; }
+    if (snap && snap.profile && snap.profile.id === S.user.id) {
+      S.profile = snap.profile; S.cats = Array.isArray(snap.cats) ? snap.cats : [];
+      S.txns = Array.isArray(snap.txns) ? snap.txns : [];
+      S.bin = snap.bin || { txns: [], cars: [], inv: [], pay: [], cpay: [] };
+      S.cars = snap.cars || []; S.invest = snap.invest || [];
+      S.invHist = snap.invHist || []; S.payments = snap.payments || []; S.carPay = snap.carPay || [];
+      try {
+        const pending = JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]');
+        for (const item of pending) {
+          if (item.op === 'update' && item.id) {
+            const at = S.txns.findIndex(x => x.id === item.id);
+            if (at >= 0) S.txns[at] = { ...S.txns[at], ...item.payload, _offline_pending: true };
+          } else {
+            const localId = item.local_id || item.payload?.id;
+            if (localId && !S.txns.some(x => x.id === localId)) S.txns.push({ ...item.payload, id: localId, created_at: item.queued_at, _offline_pending: true });
+          }
+        }
+      } catch { /* ignore damaged local queue */ }
+      enrich(); routeFromHash(); renderApp(); showWelcomeScreen();
+      window.hkSetOfflineStatus?.(); window.hkMaybePinGate?.();
+      console.warn('Opened using last-known offline snapshot:', e);
+      return;
+    }
     $('#app').innerHTML = `<div class="boot"><div class="card" style="padding:28px;max-width:420px;text-align:center">
       <h2>Could not load your data</h2><p class="muted">${esc(e.message || e)}</p>
+      <p class="hint">Please open the app once with internet after an update so its offline copy can be saved.</p>
       <button class="btn primary" data-act="retry">Try again</button> <button class="btn" data-act="logout">Sign out</button></div></div>`;
   }
 }
+window.hkReconnect = () => loadAll();
 
 function renderLogin(msg = '') {
   S.user = null;
@@ -1232,7 +1267,7 @@ function shell(content) {
   const r = ROUTES.find((x) => x.id === S.route);
   const dualBrandHeader = S.route === 'summary' ? `<section class="dual-brand-header"><div class="dual-brand-logo">${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo">` : '<span class="dual-brand-placeholder">Shop</span>'}<small>${esc(CFG.shop_name || 'Shop')}</small></div><div class="dual-brand-title">${esc(CFG.showroom_name || 'Showroom')}</div><div class="dual-brand-logo">${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo">` : '<span class="dual-brand-placeholder">Showroom</span>'}<small>${esc(CFG.showroom_name || 'Showroom')}</small></div></section>` : '';
   const nav = visibleRoutes()
-    .map((x) => `<a href="#/${x.id}" class="${x.id === S.route ? 'active' : ''}" data-act="nav" title="${esc(rLabel(x))}">${routeIco(x)}<span>${esc(rLabel(x))}</span>${isAdmin() && !x.partner ? `<span class="codebtn" role="button" data-act="code-edit" data-page="${x.id}" title="Is page ka code">&lt;/&gt;</span>` : ''}</a>`).join('');
+    .map((x) => `<a href="#/${x.id}" class="${x.id === S.route ? 'active' : ''}" data-act="nav" title="${esc(rLabel(x))}">${routeIco(x)}<span>${esc(rLabel(x))}</span></a>`).join('');
   const name = S.profile?.full_name || S.user?.email || '';
   const bn = CFG.bnav !== false, qr = visibleRoutes().slice(0, 3);
   const bnav = bn ? `<nav class="bnav" aria-label="Quick">${qr.map((x) => `<a href="#/${x.id}" class="${x.id === S.route ? 'active' : ''}" data-act="nav">${routeIco(x)}<span>${esc(rLabel(x))}</span></a>`).join('')}<button type="button" data-act="toggle-nav">${ico('menu')}<span>More</span></button></nav>` : '';
@@ -4492,11 +4527,16 @@ async password(form) {
     showOffline(Date.now());
     var b = barEl(); b.textContent = 'Aap OFFLINE hain - Aakhri successful sync: ' + (last || 'maloom nahi') + '. ' + pendingCount() + ' entries sync hona baqi hain.';
   });
+  window.hkSetOfflineStatus = function () { showOffline(Date.now()); };
   window.addEventListener('online', function () {
-    var b = barEl(); b.textContent = 'Internet wapis aa gaya. ' + pendingCount() + ' entries sync ho rahi hain...'; b.style.background = '#0b6b5f'; b.onclick = null;
-    // Re-enter loadAll so the authenticated user's pending queue is uploaded.
-    // Reload also re-establishes the Supabase session if the connection dropped mid-request.
-    setTimeout(function () { if (navigator.onLine) location.reload(); }, 900);
+    var b = barEl(); b.textContent = 'Internet wapis aa gaya. ' + pendingCount() + ' entries sync ki ja rahi hain…'; b.style.background = '#0b6b5f'; b.style.display = 'block'; b.onclick = null;
+    setTimeout(function () {
+      if (!navigator.onLine) return;
+      if (typeof window.hkReconnect === 'function') window.hkReconnect().catch(function () { showOffline(Date.now()); });
+    }, 350);
+    setTimeout(function () {
+      if (navigator.onLine && offlineShown) barEl().textContent = 'Internet ON hai, lekin server se connection abhi nahi bana. App saved data dikha rahi hai; dobara koshish hoti rahegi.';
+    }, 8000);
   });
 
   var offlineErr = function () { return new Response(JSON.stringify({ message: 'Internet nahi hai: offline mode mein save ya badlav nahi ho sakta.' }), { status: 503, headers: { 'Content-Type': 'application/json' } }); };
