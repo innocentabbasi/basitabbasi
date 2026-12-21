@@ -1197,7 +1197,8 @@ async function loadAll() {
     let snap = null;
     try { snap = JSON.parse(localStorage.getItem('hk-offline-snapshot-' + S.user.id) || 'null'); } catch { snap = null; }
     if (snap && snap.profile && snap.profile.id === S.user.id) {
-      S.profile = snap.profile; S.cats = Array.isArray(snap.cats) ? snap.cats : [];
+      S.profile = snap.profile;
+      if (S.profile.access_until && L.todayStr() > S.profile.access_until) { S.profile.approved = false; return renderBlocked('Your access expired on ' + S.profile.access_until + '. Please contact the admin.'); } S.cats = Array.isArray(snap.cats) ? snap.cats : [];
       S.txns = Array.isArray(snap.txns) ? snap.txns : [];
       S.bin = snap.bin || { txns: [], cars: [], inv: [], pay: [], cpay: [] };
       S.cars = snap.cars || []; S.invest = snap.invest || [];
