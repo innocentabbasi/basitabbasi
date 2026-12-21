@@ -4127,7 +4127,7 @@ function settingsPage() {
     `, 'export excel workbook download all data')}
     ${section('Clear All Data', `
       <p class="muted">Delete this account's accounting records only. Login, profile, settings and app configuration will remain.</p>
-      ${can('delete') ? '<button class="btn danger" data-act="hk-clear-all">Clear All Data</button>' : '<p class="hint">Delete permission from your administrator is required.</p>'}
+      ${(!isViewer() && can('delete')) ? '<button class="btn danger" data-act="hk-clear-all">Clear All Data</button>' : '<p class="hint">Admin / delete permission is required.</p>'}
     `, 'clear delete remove entries loans cars payments recycle bin')}
     ${section('About', `
       <p><b>Hisab Kitab</b></p><p class="muted">Version 2.0</p>
@@ -4165,8 +4165,8 @@ function hkApplyPrefs() {
   document.documentElement.dir = p.language === 'ur' ? 'rtl' : 'ltr';
   document.documentElement.lang = p.language === 'ur' ? 'ur' : 'en';
 }
-async function hkHashPin(pin) {
-  const bytes = new TextEncoder().encode(pin);
+async function hkHashPin(pin, salt='') {
+  const bytes = new TextEncoder().encode(salt + ':' + pin);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2,'0')).join('');
 }
@@ -4195,12 +4195,14 @@ Object.assign(FORMS, {
     const fd = new FormData(form), pin = String(fd.get('pin')||''), pin2 = String(fd.get('pin2')||'');
     if (!/^[0-9]{4,8}$/.test(pin)) return toast('PIN must be 4–8 digits.', 'error');
     if (pin !== pin2) return toast('PINs do not match.', 'error');
-    await hkSavePrefs({ pin_enabled: true, pin_hash: await hkHashPin(pin) });
+    const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+    const salt = [...saltBytes].map(x=>x.toString(16).padStart(2,'0')).join('');
+    await hkSavePrefs({ pin_enabled: true, pin_salt: salt, pin_hash: await hkHashPin(pin, salt) });
     S.ui.pinPassed = true; closeModal(); renderApp(); toast('App Lock enabled');
   },
   async hkPinUnlock(form) {
     const pin = String(new FormData(form).get('pin')||'');
-    const hash = await hkHashPin(pin);
+    const hash = await hkHashPin(pin, S.profile?.prefs?.pin_salt || '');
     if (hash !== S.profile?.prefs?.pin_hash) return showErr('hk-pin-error', 'Incorrect PIN. Try again.');
     S.ui.pinPassed = true; closeModal();
   },
@@ -4213,7 +4215,7 @@ Object.assign(ACTIONS, {
   },
   'hk-pin-set-new'() { closeModal(); hkPinForm(); },
   async 'hk-pin-off'() {
-    await hkSavePrefs({ pin_enabled: false, pin_hash: '' });
+    await hkSavePrefs({ pin_enabled: false, pin_hash: '', pin_salt: '' });
     S.ui.pinPassed = true; closeModal(); toast('App Lock turned off'); renderApp();
   },
   'hk-clear-all'() {
@@ -4221,7 +4223,7 @@ Object.assign(ACTIONS, {
   },
   async 'confirm-clear-all'() {
     if (!navigator.onLine) throw new Error('Clear All Data requires an internet connection. Please connect and try again.');
-    if (!can('delete')) throw new Error('Your account does not have permission to clear data.');
+    if (isViewer() || !can('delete')) throw new Error('Your account does not have permission to clear data.');
     const uid = S.user.id;
     const tasks = [
       ['partner_profit_paid', q => q.eq('user_id', uid)],
