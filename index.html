@@ -3777,6 +3777,8 @@ function adminPage() {
   if (S.admin.users === null) return '<div class="boot" style="min-height:40vh"><div class="spinner"></div></div>';
   const us = S.admin.users;
   const active = us.filter((u) => u.approved).length;
+  const lastSignIn = us.map(u => u.last_sign_in_at).filter(Boolean).sort().at(-1) || null;
+  const expiring = us.filter(u => u.access_until && Math.ceil((new Date(u.access_until + 'T23:59:59') - new Date()) / 86400000) >= 0 && Math.ceil((new Date(u.access_until + 'T23:59:59') - new Date()) / 86400000) <= 2);
   const rows = us.map((u) => `<tr>
     <td><b>${esc(u.full_name || '')}</b><div class="muted hint">${u.login_kind === 'username' ? `Username: ${esc(u.login)}` : esc(u.email || '')}</div></td>
     <td>${u.role === 'admin' ? '<span class="badge warn">Admin</span>' : '<span class="badge">Staff</span>'}${permSummary(u)}</td>
@@ -3791,8 +3793,9 @@ function adminPage() {
       <button class="btn sm icon danger" data-act="adm-del" data-id="${u.id}" data-name="${esc(u.full_name || u.email)}" aria-label="Delete user">${ico('trash')}</button>`}</td></tr>`).join('');
   return `
   ${S.admin.error ? `<div class="err">${esc(S.admin.error)}</div>` : ''}
-  <div class="grid g3" style="margin-bottom:18px">
-    ${kpi('Users', String(us.length))}${kpi('Active', String(active), '', 'in')}${kpi('Total entries (all users)', String(us.reduce((s, u) => s + u.entries, 0)))}
+  ${expiring.length ? `<div class="err"><b>Access expiry warning:</b> ${expiring.map(u => esc(u.full_name || u.email) + ' (' + esc(u.access_until) + ')').join(', ')} — access 2 din ke andar khatam hone wala hai.</div>` : ''}
+  <div class="grid g4" style="margin-bottom:18px">
+    ${kpi('Total Users', String(us.length))}${kpi('Active Users', String(active), '', 'in')}${kpi('Total Entries', String(us.reduce((s, u) => s + u.entries, 0)))}${kpi('Last Sign-in', lastSignIn ? esc(new Date(lastSignIn).toLocaleString()) : 'Never')}
   </div>
   <p class="lead">Har dost ka alag login hota hai. <b>Access</b> button se aap tay karte hain ke kis ko kya kya milega: add / edit / delete / export, kaun se pages dikhen, aur login ke baad kaunsa page khule. “Full access” user sirf apna data dekhta hai; “Diamond Car Zone – sirf dekhna” user aap ka Diamond Car Zone dekhta hai. Koi khud sign up nahi kar sakta, account aap yahan banate hain.</p>
   <div class="page-actions"><button class="btn primary" data-act="adm-create">${ico('plus')} Create user</button></div>
