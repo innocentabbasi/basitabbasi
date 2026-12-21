@@ -3568,7 +3568,7 @@ Object.assign(ACTIONS, {'cat-add':function catAdd(){
 },'cat-detail':function(el){catDetail(el.dataset.id);},'cat-quick-add':function catQuickAdd(el){entryModal({catId:el.dataset.id});},'cat-hide':async function catHide(el){
  const cat=S.cats.find(x=>x.id===el.dataset.id);if(!cat||cat.is_system)return;
  const {data,error}=await sb.from('categories').update({is_hidden:!cat.is_hidden}).eq('id',cat.id).eq('user_id',S.user.id).select().single();
- if(error)throw error;S.cats=S.cats.map(x=>x.id===cat.id?data:x);renderApp();toast(data.is_hidden?'Category hidden':'Category shown');
+ if(error)throw error;S.cats=S.cats.map(x=>x.id===cat.id?data:x);logAct('edit','Category',cat.name+' · '+(data.is_hidden?'hidden':'shown'));renderApp();toast(data.is_hidden?'Category hidden':'Category shown');
 },'cat-merge':function catMerge(el){
  const source=S.cats.find(x=>x.id===el.dataset.id);if(!source||source.is_system)return;
  const targets=S.cats.filter(x=>x.user_id===S.user.id&&!x.is_system&&x.id!==source.id);
@@ -3579,7 +3579,7 @@ Object.assign(ACTIONS, {'cat-add':function catAdd(){
 },'confirm-del-cat':async function catConfirmDel(el){
  const {error}=await sb.from('categories').delete().eq('id',el.dataset.id).eq('user_id',S.user.id);
  if(error)return toast(/foreign|violates/i.test(error.message)?'This category has entries – merge it into another category first.':error.message,'error');
- S.cats=S.cats.filter(x=>x.id!==el.dataset.id);enrich();closeModal();renderApp();toast('Category deleted');
+ const deleted=S.cats.find(x=>x.id===el.dataset.id);logAct('delete','Category',deleted?.name||'');S.cats=S.cats.filter(x=>x.id!==el.dataset.id);enrich();closeModal();renderApp();toast('Category deleted');
 }});
 
 Object.assign(FORMS, {category:async function categorySave(form){
@@ -3593,7 +3593,7 @@ Object.assign(FORMS, {category:async function categorySave(form){
  const payload={name:name.toUpperCase(),icon:String(fd.get('icon')||'').trim()||null,color:String(fd.get('color')||'').trim()||null,budget:limit,parent_id:parent,note:String(fd.get('note')||'').trim()||null};
  const res=id?await sb.from('categories').update(payload).eq('id',id).eq('user_id',S.user.id).select().single():await sb.from('categories').insert({...payload,user_id:S.user.id,kind:'general',direction:fd.get('direction'),is_system:false,sort:200}).select().single();
  if(res.error)return showErr('c-err',/duplicate|unique/i.test(res.error.message)?'A category with this name already exists.':res.error.message);
- S.cats=id?S.cats.map(x=>x.id===id?res.data:x):[...S.cats,res.data];enrich();closeModal();renderApp();toast('Category saved');
+ logAct(id?'edit':'add','Category',payload.name);S.cats=id?S.cats.map(x=>x.id===id?res.data:x):[...S.cats,res.data];enrich();closeModal();renderApp();toast('Category saved');
 },catMerge:async function catMergeSave(form){
  const sourceId=form.dataset.id,targetId=String(new FormData(form).get('target')||''),source=S.cats.find(x=>x.id===sourceId),target=S.cats.find(x=>x.id===targetId);
  if(!source||!target||source.id===target.id||source.is_system||target.is_system||source.user_id!==S.user.id||target.user_id!==S.user.id)return showErr('cat-merge-error','Please choose a valid category.');
@@ -3604,7 +3604,7 @@ Object.assign(FORMS, {category:async function categorySave(form){
  if(children.error)return showErr('cat-merge-error','Entries moved, but sub-categories could not be moved: '+children.error.message);
  const del=await sb.from('categories').delete().eq('user_id',S.user.id).eq('id',sourceId);
  if(del.error)return showErr('cat-merge-error','Entries moved, but old category could not be removed: '+del.error.message);
- S.cats=S.cats.filter(x=>x.id!==sourceId).map(x=>x.parent_id===sourceId?{...x,parent_id:targetId}:x);
+ logAct('edit','Category',source.name+' → '+target.name+' (merged)');S.cats=S.cats.filter(x=>x.id!==sourceId).map(x=>x.parent_id===sourceId?{...x,parent_id:targetId}:x);
  S.txns=S.txns.map(x=>x.category_id===sourceId?{...x,category_id:targetId}:x);enrich();closeModal();renderApp();toast('Categories merged. Old entries are preserved.');
 }});
 
@@ -3741,12 +3741,12 @@ document.addEventListener('change', (e) => { if (e.target.matches('[data-bin-aut
 Object.assign(ACTIONS, {
 async 'bin-restore'(el) {
   const table = BIN_TABLES[el.dataset.kind]; const { error } = await sb.from(table).update({ deleted_at: null }).eq('id', el.dataset.id);
-  if (error) return toast(error.message, 'error'); await loadAll(); renderApp(); toast('Restored');
+  if (error) return toast(error.message, 'error'); const restored=binItems().find(i=>i.kind===el.dataset.kind&&i.id===el.dataset.id); logAct('restore',restored?.type||'Deleted item',restored?.text||''); await loadAll(); renderApp(); toast('Restored');
 },
 'bin-purge'(el) { const item = binItems().find((i) => i.kind === el.dataset.kind && i.id === el.dataset.id); confirmModal('Delete forever?', `${esc(item ? item.text : '')}<br><span class="muted">This cannot be undone.</span>`, 'confirm-bin-purge', `data-kind="${el.dataset.kind}" data-id="${el.dataset.id}"`); },
-async 'confirm-bin-purge'(el) { const { error } = await sb.from(BIN_TABLES[el.dataset.kind]).delete().eq('id', el.dataset.id); if (error) return toast(error.message, 'error'); await loadAll(); closeModal(); renderApp(); toast('Deleted forever'); },
+async 'confirm-bin-purge'(el) { const item=binItems().find(i=>i.kind===el.dataset.kind&&i.id===el.dataset.id); const { error } = await sb.from(BIN_TABLES[el.dataset.kind]).delete().eq('id', el.dataset.id); if (error) return toast(error.message, 'error'); logAct('purge',item?.type||'Deleted item',item?.text||''); await loadAll(); closeModal(); renderApp(); toast('Deleted forever'); },
 'bin-empty'() { if (!binItems().length) return toast('Recycle bin is already empty'); confirmModal('Empty Bin?', 'All deleted items will be permanently removed. This cannot be undone.', 'confirm-bin-empty'); },
-async 'confirm-bin-empty'() { for (const table of Object.values(BIN_TABLES)) { const { error } = await sb.from(table).delete().not('deleted_at', 'is', null); if (error) return toast(error.message, 'error'); } await loadAll(); closeModal(); renderApp(); toast('Recycle bin emptied'); },
+async 'confirm-bin-empty'() { for (const table of Object.values(BIN_TABLES)) { const { error } = await sb.from(table).delete().not('deleted_at', 'is', null); if (error) return toast(error.message, 'error'); } logAct('purge','Recycle Bin','Emptied recycle bin'); await loadAll(); closeModal(); renderApp(); toast('Recycle bin emptied'); },
 });
 </script>
 
