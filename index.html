@@ -467,6 +467,7 @@ html[dir="rtl"] body{direction:rtl}
 html[dir="rtl"] .top-profile{margin-left:8px;margin-right:auto}
 @media(max-width:640px){.settings-grid{grid-template-columns:1fr!important}.top-profile b{display:none}.profile-photo-row{align-items:flex-start;flex-direction:column}#view .card-h{padding:14px}#view .card-b{padding:14px}}
 </style>
+<style id="hk-category-management">.cat-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.cat-toolbar input{flex:1;min-width:180px;min-height:44px}.cat-table td{vertical-align:middle}.cat-row td{padding-top:12px;padding-bottom:12px}.cat-hidden{opacity:.62}.cat-name-btn{display:flex;align-items:center;gap:10px;border:0;background:transparent;color:var(--text);padding:0;text-align:left;cursor:pointer;min-width:170px}.cat-name-btn>span:last-child{display:flex;flex-direction:column;gap:2px}.cat-name-btn small{font-size:11px;color:var(--muted)}.cat-emoji{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:20px;flex:none}.cat-actions{display:flex;gap:5px;flex-wrap:wrap;min-width:220px}.cat-detail-total{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px;border-radius:14px;background:var(--soft)}.cat-detail-total strong{font-size:22px}.cat-limit-line{margin:14px 0 0}.cat-chart{display:flex;align-items:flex-end;gap:8px;height:160px;padding:12px 4px 0;border-bottom:1px solid var(--line)}.cat-chart-col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px}.cat-chart-value{font-size:9px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cat-chart-track{height:100px;width:100%;max-width:34px;display:flex;align-items:flex-end;background:var(--soft);border-radius:8px 8px 3px 3px;overflow:hidden}.cat-chart-track i{display:block;width:100%;border-radius:8px 8px 0 0}.cat-chart-col small{font-size:10px;color:var(--muted)}@media(max-width:640px){.cat-actions{min-width:200px}.cat-table{min-width:720px}.cat-toolbar{align-items:stretch}.cat-toolbar input{flex-basis:100%}}</style>
 </head>
 <body>
   <div id="app"><div class="boot"><div class="spinner"></div></div></div>
@@ -2199,9 +2200,10 @@ function transactionsPage() {
 
 function entryModal({ id, kinds, catId } = {}) {
   const t = id ? S.rows.find((r) => r.id === id) : null;
-  const cats = visibleCats().filter((c) => !kinds || kinds.includes(c.kind)).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  const usage = new Map(); for (const r of S.rows) usage.set(r.category_id, (usage.get(r.category_id) || 0) + 1);
+  const cats = visibleCats().filter((c) => (!kinds || kinds.includes(c.kind)) && (!c.is_hidden || c.id === t?.category_id)).sort((a, b) => (usage.get(b.id) || 0) - (usage.get(a.id) || 0) || a.name.localeCompare(b.name));
   const sel = t ? t.category_id : catId || (cats.length === 1 ? cats[0].id : '');
-  const opts = cats.map((c) => `<option value="${c.id}" data-kind="${c.kind}" data-dir="${c.direction}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  const opts = cats.map((c) => `<option value="${c.id}" data-kind="${c.kind}" data-dir="${c.direction}" ${c.id === sel ? 'selected' : ''}>${c.parent_id ? '↳ ' : ''}${c.icon ? c.icon + ' ' : ''}${esc(c.name)}</option>`).join('');
   const parties = [...new Set(S.rows.map((r) => r.party).filter(Boolean))].map((p) => `<option value="${esc(p)}"></option>`).join('');
   const dir = t ? (t.credit > 0 ? 'in' : 'out') : '';
   modal(`<form data-form="entry" data-id="${esc(id || '')}" novalidate autocomplete="off">
@@ -3341,70 +3343,181 @@ async payment(form) { return saveEntry(form, 'pay'); },
 });
 </script>
 
-<script type="text/plain" id="src-page-categories">
-/* categories */
-function categoriesPage() {
-  const counts = new Map();
-  for (const r of S.rows) counts.set(r.category_id, (counts.get(r.category_id) || 0) + 1);
-  const dirBadge = (d) => d === 'in' ? '<span class="badge in">Credited (IN)</span>' : d === 'out' ? '<span class="badge out">Debited (OUT)</span>' : '<span class="badge">Either</span>';
-  const rows = visibleCats().sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)).map((c) => `<tr>
-    <td><b>${esc(c.name)}</b></td>
-    <td>${dirBadge(c.direction)}</td>
-    <td class="num">${counts.get(c.id) || 0}</td>
-    <td class="act"><button class="btn sm icon" data-act="cat-edit" data-id="${c.id}" aria-label="Rename">${ico('edit')}</button> <button class="btn sm icon danger" data-act="cat-del" data-id="${c.id}" aria-label="Delete">${ico('trash')}</button></td></tr>`).join('');
-  return `
-  <p class="lead">Every entry must have a category. You can add, rename or delete any category here. (Loans are handled automatically on the Loan Received &amp; Return page.)</p>
-  <div class="page-actions"><button class="btn primary" data-act="cat-add">${ico('plus')} Add category</button></div>
-  <section class="card"><div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th>Category</th><th>Default type</th><th class="num">Entries</th><th></th></tr></thead>
-    <tbody>${rows}</tbody></table></div></section>`;
+<script type="text/plain" id="src-page-categories">function catMonthRows(catId,months=6){
+ const now=new Date(),out=[];
+ for(let i=months-1;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1),ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+ const rows=S.rows.filter(r=>r.category_id===catId&&String(r.txn_date).slice(0,7)===ym);
+ out.push({ym,label:d.toLocaleDateString('en',{month:'short'}),total:rows.reduce((n,r)=>n+num(r.debit)+num(r.credit),0),debit:rows.reduce((n,r)=>n+num(r.debit),0),credit:rows.reduce((n,r)=>n+num(r.credit),0)});
+ }return out;
 }
 
-Object.assign(ACTIONS, {
-'cat-add'() {
-    modal(`<form data-form="category" data-id="" novalidate>${modalHead('Add category')}<div class="modal-b"><div id="c-err"></div>
-      <div class="field"><label for="c-name">Name <span class="req">*</span></label><input class="input" id="c-name" name="name" placeholder="e.g. MOBILE RECHARGE"></div>
-      <div class="field"><span class="lab">Type</span><div class="seg"><label><input type="radio" name="direction" value="out" checked>Expense (OUT)</label><label><input type="radio" name="direction" value="in">Income (IN)</label></div></div></div>
-      <div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Add category</button></div></form>`);
-  },
-'cat-edit'(el) {
-    const c = S.cats.find((x) => x.id === el.dataset.id);
-    modal(`<form data-form="category" data-id="${c.id}" novalidate>${modalHead('Rename category')}<div class="modal-b"><div id="c-err"></div>
-      <div class="field"><label for="c-name">Name</label><input class="input" id="c-name" name="name" value="${esc(c.name)}"></div></div>
-      <div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
-  },
-'cat-del'(el) {
-    const c = S.cats.find((x) => x.id === el.dataset.id);
-    confirmModal('Delete category?', `“${esc(c.name)}” will be removed. Categories that already have entries cannot be deleted.`, 'confirm-del-cat', `data-id="${c.id}"`);
-  },
-async 'confirm-del-cat'(el) {
-    const { error } = await sb.from('categories').delete().eq('id', el.dataset.id);
-    if (error) return toast(/foreign|violates/i.test(error.message) ? 'This category has entries – move or delete them first.' : error.message, 'error');
-    S.cats = S.cats.filter((c) => c.id !== el.dataset.id);
-    enrich();
-    closeModal();
-    renderApp();
-    toast('Category deleted');
-  },
-});
+function catMonthStats(catId){
+ const ym=L.currentYM(),rows=S.rows.filter(r=>r.category_id===catId&&String(r.txn_date).slice(0,7)===ym);
+ return{total:rows.reduce((n,r)=>n+num(r.debit)+num(r.credit),0),debit:rows.reduce((n,r)=>n+num(r.debit),0),credit:rows.reduce((n,r)=>n+num(r.credit),0),count:rows.length};
+}
 
-Object.assign(FORMS, {
-async category(form) {
-    const fd = new FormData(form);
-    const id = form.dataset.id;
-    const name = String(fd.get('name') || '').trim();
-    if (!name) return showErr('c-err', 'Enter a category name.');
-    let res;
-    if (id) res = await sb.from('categories').update({ name: name.toUpperCase() }).eq('id', id).select().single();
-    else res = await sb.from('categories').insert({ user_id: S.user.id, name: name.toUpperCase(), kind: 'general', direction: fd.get('direction'), is_system: false, sort: 200 }).select().single();
-    if (res.error) return showErr('c-err', /duplicate|unique/i.test(res.error.message) ? 'A category with this name already exists.' : res.error.message);
-    S.cats = id ? S.cats.map((c) => (c.id === id ? res.data : c)) : [...S.cats, res.data];
-    enrich();
-    closeModal();
-    renderApp();
-    toast('Category saved');
-  },
-});
+function catDetail(id){
+ const c=S.cats.find(x=>x.id===id);if(!c)return;
+ const st=catMonthStats(id),months=catMonthRows(id),max=Math.max(1,...months.map(x=>x.total)),limit=num(c.budget),exceeded=limit>0&&st.debit>limit;
+ const color=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:'#0b8f80';
+ const chart=months.map(m=>'<div class="cat-chart-col"><div class="cat-chart-value">'+esc(fmt(m.total))+'</div><div class="cat-chart-track"><i style="height:'+Math.max(3,Math.round(m.total/max*100))+'%;background:'+color+'"></i></div><small>'+m.label+'</small></div>').join('');
+ modal('<div>'+modalHead((c.icon||'🏷️')+' '+esc(c.name))+'<div class="modal-b"><div class="cat-detail-total"><span>This Month Total</span><strong>'+fmtc(st.total)+'</strong></div><div class="grid g2" style="margin-top:12px"><div class="kpi"><small>Expense</small><b>'+fmtc(st.debit)+'</b></div><div class="kpi"><small>Income</small><b>'+fmtc(st.credit)+'</b></div></div>'+(limit>0?'<p class="cat-limit-line">Monthly Limit: <b>'+fmtc(limit)+'</b> · Used: <b>'+fmtc(st.debit)+'</b> '+(exceeded?'<span class="badge out">Limit Exceeded</span>':'')+'</p>':'<p class="muted">Monthly Limit not set.</p>')+'<h3 style="margin:18px 0 8px">Monthly Chart</h3><div class="cat-chart">'+chart+'</div>'+(c.note?'<p class="hint">'+esc(c.note)+'</p>':'')+'</div><div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn primary" data-act="cat-quick-add" data-id="'+c.id+'">+ Quick Add</button></div></div>',true);
+}
+
+function categoriesPage(){
+ const q=String(S.ui.f.catSearch||'').trim().toLowerCase(),usage=new Map();
+ for(const r of S.rows)usage.set(r.category_id,(usage.get(r.category_id)||0)+1);
+ const cats=S.cats.filter(c=>!L.LOAN_KINDS.includes(c.kind)).filter(c=>!q||(c.name+' '+(c.note||'')).toLowerCase().includes(q)).sort((a,b)=>(usage.get(b.id)||0)-(usage.get(a.id)||0)||a.name.localeCompare(b.name));
+ const rows=cats.map(c=>{
+  const st=catMonthStats(c.id),limit=num(c.budget),exceeded=limit>0&&st.debit>limit,parent=c.parent_id?S.cats.find(x=>x.id===c.parent_id):null,color=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:'#e9f4f2';
+  return '<tr class="cat-row '+(c.is_hidden?'cat-hidden':'')+'" data-cat-row data-name="'+esc((c.name+' '+(c.note||'')).toLowerCase())+'"><td><button class="cat-name-btn" data-act="cat-detail" data-id="'+c.id+'"><span class="cat-emoji" style="background:'+color+'">'+esc(c.icon||'🏷️')+'</span><span><b>'+esc(c.name)+'</b>'+(parent?'<small>↳ '+esc(parent.name)+'</small>':'')+(c.note?'<small>'+esc(c.note)+'</small>':'')+'</span></button>'+(c.is_hidden?'<span class="badge">Hidden</span>':'')+'</td><td>'+(c.direction==='in'?'<span class="badge in">Income</span>':'<span class="badge out">Expense</span>')+'</td><td class="num">'+(usage.get(c.id)||0)+'</td><td class="num">'+fmtc(st.total)+(exceeded?'<div><span class="badge out">Limit Exceeded</span></div>':'')+'</td><td class="act cat-actions">'+(!c.is_hidden?'<button class="btn sm" data-act="cat-quick-add" data-id="'+c.id+'">+ Quick Add</button>':'')+(!c.is_system?'<button class="btn sm icon" data-act="cat-edit" data-id="'+c.id+'" aria-label="Edit">'+ico('edit')+'</button><button class="btn sm icon" data-act="cat-hide" data-id="'+c.id+'">'+(c.is_hidden?'Show':'Hide')+'</button><button class="btn sm" data-act="cat-merge" data-id="'+c.id+'">Merge Categories</button>':'')+'</td></tr>';
+ }).join('');
+ return '<p class="lead">Search and manage categories. Most-used categories appear first. Hidden categories remain linked to old entries.</p><div class="cat-toolbar"><input class="input" type="search" id="cat-search" placeholder="Search Category" value="'+esc(S.ui.f.catSearch||'')+'"><button class="btn primary" data-act="cat-add">'+ico('plus')+' Add category</button></div><section class="card"><div class="tbl-wrap"><table class="tbl cat-table"><thead><tr><th>Category</th><th>Type</th><th class="num">Used</th><th class="num">This Month Total</th><th>Actions</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" class="muted">No categories found.</td></tr>')+'</tbody></table></div></section>';
+}
+
+Object.assign(ACTIONS, {'cat-add':function catAdd(){
+ const parents=S.cats.filter(x=>!x.is_system);
+ modal('<form data-form="category" data-id="" novalidate>'+modalHead('Add category')+'<div class="modal-b"><div id="c-err"></div><div class="field"><label>Name *</label><input class="input" name="name" required placeholder="e.g. Food"></div><div class="row2"><div class="field"><label>Icon / Emoji</label><input class="input" name="icon" maxlength="8" placeholder="🍔"></div><div class="field"><label>Category Color</label><input class="input" type="color" name="color" value="#0b8f80"></div></div><div class="field"><label>Monthly Limit</label><input class="input" name="budget" type="number" min="0" step="0.01" placeholder="Optional"></div><div class="field"><label>Sub-Category of</label><select class="input" name="parent_id"><option value="">Main category</option>'+parents.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></div><div class="field"><label>Category Note</label><input class="input" name="note" maxlength="180" placeholder="Short note (optional)"></div><div class="field"><span class="lab">Type</span><div class="seg"><label><input type="radio" name="direction" value="out" checked>Expense (OUT)</label><label><input type="radio" name="direction" value="in">Income (IN)</label></div></div></div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save category</button></div></form>');
+},'cat-edit':function catEdit(el){
+ const c=S.cats.find(x=>x.id===el.dataset.id);if(!c||c.is_system)return;
+ const parents=S.cats.filter(x=>!x.is_system&&x.id!==c.id);
+ modal('<form data-form="category" data-id="'+c.id+'" novalidate>'+modalHead('Edit category')+'<div class="modal-b"><div id="c-err"></div><div class="field"><label>Name</label><input class="input" name="name" value="'+esc(c.name)+'" required></div><div class="row2"><div class="field"><label>Icon / Emoji</label><input class="input" name="icon" maxlength="8" value="'+esc(c.icon||'')+'" placeholder="🍔"></div><div class="field"><label>Category Color</label><input class="input" type="color" name="color" value="'+esc(c.color||'#0b8f80')+'"></div></div><div class="field"><label>Monthly Limit</label><input class="input" name="budget" type="number" min="0" step="0.01" value="'+(num(c.budget)||'')+'" placeholder="Optional"></div><div class="field"><label>Sub-Category of</label><select class="input" name="parent_id"><option value="">Main category</option>'+parents.map(x=>'<option value="'+x.id+'" '+(c.parent_id===x.id?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></div><div class="field"><label>Category Note</label><input class="input" name="note" maxlength="180" value="'+esc(c.note||'')+'"></div></div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save changes</button></div></form>');
+},'cat-detail':function(el){catDetail(el.dataset.id);},'cat-quick-add':function catQuickAdd(el){entryModal({catId:el.dataset.id});},'cat-hide':async function catHide(el){
+ const cat=S.cats.find(x=>x.id===el.dataset.id);if(!cat||cat.is_system)return;
+ const {data,error}=await sb.from('categories').update({is_hidden:!cat.is_hidden}).eq('id',cat.id).eq('user_id',S.user.id).select().single();
+ if(error)throw error;S.cats=S.cats.map(x=>x.id===cat.id?data:x);renderApp();toast(data.is_hidden?'Category hidden':'Category shown');
+},'cat-merge':function catMerge(el){
+ const source=S.cats.find(x=>x.id===el.dataset.id);if(!source||source.is_system)return;
+ const targets=S.cats.filter(x=>x.user_id===S.user.id&&!x.is_system&&x.id!==source.id);
+ modal('<form data-form="catMerge" data-id="'+source.id+'">'+modalHead('Merge Categories')+'<div class="modal-b"><div id="cat-merge-error"></div><p>All old and deleted entries in <b>'+esc(source.name)+'</b> will move to the selected category.</p><div class="field"><label>Merge into</label><select class="input" name="target" required><option value="">Select category</option>'+targets.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></div></div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Merge Categories</button></div></form>');
+},'cat-del':function catDel(el){
+ const cat=S.cats.find(x=>x.id===el.dataset.id);if(!cat||cat.is_system)return;
+ confirmModal('Delete category?','“'+esc(cat.name)+'” will be removed. Categories with entries should be merged first.','confirm-del-cat','data-id="'+cat.id+'"');
+},'confirm-del-cat':async function catConfirmDel(el){
+ const {error}=await sb.from('categories').delete().eq('id',el.dataset.id).eq('user_id',S.user.id);
+ if(error)return toast(/foreign|violates/i.test(error.message)?'This category has entries – merge it into another category first.':error.message,'error');
+ S.cats=S.cats.filter(x=>x.id!==el.dataset.id);enrich();closeModal();renderApp();toast('Category deleted');
+}});
+
+Object.assign(FORMS, {category:async function categorySave(form){
+ const fd=new FormData(form),id=form.dataset.id,name=String(fd.get('name')||'').trim();
+ if(!name)return showErr('c-err','Enter a category name.');
+ const parent=String(fd.get('parent_id')||'')||null,current=S.cats.find(x=>x.id===id);
+ if(parent===id)return showErr('c-err','A category cannot be its own parent.');
+ let cursor=parent,guard=0;while(cursor&&guard++<S.cats.length){if(cursor===id)return showErr('c-err','This would create a category loop.');const p=S.cats.find(x=>x.id===cursor);cursor=p?p.parent_id:null;}
+ const raw=String(fd.get('budget')||'').trim(),limit=raw===''?null:Number(raw);
+ if(limit!==null&&(!Number.isFinite(limit)||limit<0))return showErr('c-err','Enter a valid monthly limit.');
+ const payload={name:name.toUpperCase(),icon:String(fd.get('icon')||'').trim()||null,color:String(fd.get('color')||'').trim()||null,budget:limit,parent_id:parent,note:String(fd.get('note')||'').trim()||null};
+ const res=id?await sb.from('categories').update(payload).eq('id',id).eq('user_id',S.user.id).select().single():await sb.from('categories').insert({...payload,user_id:S.user.id,kind:'general',direction:fd.get('direction'),is_system:false,sort:200}).select().single();
+ if(res.error)return showErr('c-err',/duplicate|unique/i.test(res.error.message)?'A category with this name already exists.':res.error.message);
+ S.cats=id?S.cats.map(x=>x.id===id?res.data:x):[...S.cats,res.data];enrich();closeModal();renderApp();toast('Category saved');
+},catMerge:async function catMergeSave(form){
+ const sourceId=form.dataset.id,targetId=String(new FormData(form).get('target')||''),source=S.cats.find(x=>x.id===sourceId),target=S.cats.find(x=>x.id===targetId);
+ if(!source||!target||source.id===target.id||source.is_system||target.is_system||source.user_id!==S.user.id||target.user_id!==S.user.id)return showErr('cat-merge-error','Please choose a valid category.');
+ let cursor=target.parent_id,guard=0;while(cursor&&guard++<S.cats.length){if(cursor===sourceId)return showErr('cat-merge-error','Cannot merge a parent into its own sub-category.');const p=S.cats.find(x=>x.id===cursor);cursor=p?p.parent_id:null;}
+ const tx=await sb.from('transactions').update({category_id:targetId}).eq('user_id',S.user.id).eq('category_id',sourceId);
+ if(tx.error)return showErr('cat-merge-error',tx.error.message);
+ const children=await sb.from('categories').update({parent_id:targetId}).eq('user_id',S.user.id).eq('parent_id',sourceId);
+ if(children.error)return showErr('cat-merge-error','Entries moved, but sub-categories could not be moved: '+children.error.message);
+ const del=await sb.from('categories').delete().eq('user_id',S.user.id).eq('id',sourceId);
+ if(del.error)return showErr('cat-merge-error','Entries moved, but old category could not be removed: '+del.error.message);
+ S.cats=S.cats.filter(x=>x.id!==sourceId).map(x=>x.parent_id===sourceId?{...x,parent_id:targetId}:x);
+ S.txns=S.txns.map(x=>x.category_id===sourceId?{...x,category_id:targetId}:x);enrich();closeModal();renderApp();toast('Categories merged. Old entries are preserved.');
+}});
+
+document.addEventListener('input',function(e){if(e.target&&e.target.id==='cat-search'){S.ui.f.catSearch=e.target.value;const q=e.target.value.trim().toLowerCase();document.querySelectorAll('[data-cat-row]').forEach(row=>{row.hidden=!!q&&!(row.dataset.name||'').includes(q);});}});
+
+/* ===== Code editor: Search button (hook, categories chunk ke saath chalta hai) ===== */
+(function () {
+  if (ACTIONS['code-find-toggle'] || !ACTIONS['code-edit']) return;
+  const $id = (x) => document.getElementById(x);
+  const lineOf = (t, pos) => { let n = 0; for (let i = t.indexOf('\n'); i !== -1 && i < pos; i = t.indexOf('\n', i + 1)) n++; return n; };
+  const st = { cs: false };
+  function matches() {
+    const q = $id('code-find-q'), t = $id('code-ta');
+    if (!q || !t || !q.value) return [];
+    const re = new RegExp(q.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), st.cs ? 'g' : 'gi');
+    const out = []; let m;
+    while ((m = re.exec(t.value)) !== null) { out.push(m.index); if (out.length > 5000) break; }
+    return out;
+  }
+  function label(list, idx) {
+    const el = $id('code-find-n'), q = $id('code-find-q'), t = $id('code-ta');
+    if (!el || !q || !t) return;
+    if (!q.value) el.textContent = 'Dhundhein…';
+    else if (!list.length) el.textContent = 'Koi match nahi';
+    else el.textContent = `${idx + 1} / ${list.length} · line ${lineOf(t.value, list[idx]) + 1}`;
+  }
+  function go(list, idx) {
+    const t = $id('code-ta'), q = $id('code-find-q');
+    if (!t || !q) return;
+    if (!list.length) { label(list, -1); return; }
+    const s = list[idx], e = s + q.value.length;
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(s, e);
+    const cs = getComputedStyle(t), lh = parseFloat(cs.lineHeight) || 17.4, fs = parseFloat(cs.fontSize) || 12;
+    t.scrollTop = Math.max(0, lineOf(t.value, s) * lh - t.clientHeight / 2 + lh);
+    const col = s - (t.value.lastIndexOf('\n', s - 1) + 1), x = col * fs * 0.6;
+    if (x < t.scrollLeft || x > t.scrollLeft + t.clientWidth - 60) t.scrollLeft = Math.max(0, x - t.clientWidth / 3);
+    label(list, idx);
+    requestAnimationFrame(() => q.focus({ preventScroll: true }));
+  }
+  function first() {
+    const t = $id('code-ta'); if (!t) return;
+    const list = matches();
+    if (!list.length) { label(list, -1); return; }
+    let idx = list.findIndex((p) => p >= t.selectionStart);
+    if (idx < 0) idx = 0;
+    go(list, idx);
+  }
+  function step(dir) {
+    const t = $id('code-ta'); if (!t) return;
+    const list = matches();
+    if (!list.length) { label(list, -1); return; }
+    const c = t.selectionStart; let idx;
+    if (dir > 0) { idx = list.findIndex((p) => p > c); if (idx < 0) idx = 0; }
+    else { idx = -1; for (let i = list.length - 1; i >= 0; i--) { if (list[i] < c) { idx = i; break; } } if (idx < 0) idx = list.length - 1; }
+    go(list, idx);
+  }
+  function inject() {
+    const t = $id('code-ta');
+    if (!t || $id('code-find-bar')) return;
+    st.cs = false;
+    const w = document.createElement('div');
+    w.innerHTML = `<div style="display:flex;gap:8px;margin:0 0 8px"><button type="button" class="btn sm" data-act="code-find-toggle" style="min-height:36px">🔍 Search</button></div>
+<div id="code-find-bar" style="display:none;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px">
+<input id="code-find-q" class="input" type="text" placeholder="Code mein dhundhein…" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1 1 150px;min-width:130px;min-height:36px">
+<button type="button" id="code-find-case" class="btn sm" data-act="code-find-case" title="Capital / small ka farq" style="min-height:36px">Aa</button>
+<span id="code-find-n" class="hint" style="min-width:96px">Dhundhein…</span>
+<button type="button" class="btn sm" data-act="code-find-prev" aria-label="Pichla match" style="min-height:36px;min-width:36px">▲</button>
+<button type="button" class="btn sm" data-act="code-find-next" aria-label="Agla match" style="min-height:36px;min-width:36px">▼</button>
+<button type="button" class="btn sm" data-act="code-find-close" aria-label="Band karein" style="min-height:36px;min-width:36px">✕</button>
+</div>`;
+    t.parentNode.insertBefore(w, t);
+  }
+  ACTIONS['code-find-toggle'] = () => {
+    const bar = $id('code-find-bar'); if (!bar) return;
+    const open = bar.style.display === 'none';
+    bar.style.display = open ? 'flex' : 'none';
+    if (open) { const q = $id('code-find-q'); q.focus(); q.select(); if (q.value) first(); }
+  };
+  ACTIONS['code-find-close'] = () => { const bar = $id('code-find-bar'); if (bar) bar.style.display = 'none'; };
+  ACTIONS['code-find-next'] = () => step(1);
+  ACTIONS['code-find-prev'] = () => step(-1);
+  ACTIONS['code-find-case'] = (el) => { st.cs = !st.cs; el.classList.toggle('primary', st.cs); const q = $id('code-find-q'); if (q && q.value) first(); };
+  const orig = ACTIONS['code-edit'];
+  ACTIONS['code-edit'] = function (el, e) {
+    const r = orig.call(this, el, e);
+    try { inject(); } catch (x) { console.error(x); }
+    return r;
+  };
+  document.addEventListener('input', (e) => { if (e.target && e.target.id === 'code-find-q') first(); });
+  document.addEventListener('keydown', (e) => {
+    if (!e.target || e.target.id !== 'code-find-q') return;
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); step(e.shiftKey ? -1 : 1); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ACTIONS['code-find-close'](); }
+  }, true);
+})();
 </script>
 
 <script type="text/plain" id="src-page-bin">
