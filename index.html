@@ -3673,8 +3673,9 @@ function permSummary(u) {
 }
 
 function permFields(u = {}) {
+  const isNew = !u.id;
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
-  const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
+  const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
   return `<div class="field"><label for="a-access">Access type</label>
     <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>Full access (apna alag data)</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Diamond Car Zone – sirf dekhna (aap ka data)</option></select>
     <span class="hint">“Sirf dekhna” wala user aap ka poora Diamond Car Zone dekh sakta hai, lekin kuch badal nahi sakta aur baqi pages nahi dekh sakta.</span></div>
@@ -3685,7 +3686,7 @@ function permFields(u = {}) {
       <button type="button" class="btn sm" data-act="perm-preset" data-p="view">Sirf apna data dekhna</button></div>
     <div class="sec-t">Kya kar sakta hai</div>${PERM_KEYS.map(ck).join('')}
     <div class="sec-t" style="margin-top:14px">Kaun se pages dikhein</div>
-    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
+    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || isNew ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
     <span class="hint">Settings page har user ko hamesha milta hai (apna naam / password ke liye).</span>
     <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
       <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
@@ -3717,7 +3718,7 @@ function adminPage() {
   const active = us.filter((u) => u.approved).length;
   const rows = us.map((u) => `<tr>
     <td><b>${esc(u.full_name || '')}</b><div class="muted hint">${u.login_kind === 'username' ? `Username: ${esc(u.login)}` : esc(u.email || '')}</div></td>
-    <td>${u.role === 'admin' ? '<span class="badge warn">Admin</span>' : '<span class="badge">Member</span>'}${permSummary(u)}</td>
+    <td>${u.role === 'admin' ? '<span class="badge warn">Admin</span>' : '<span class="badge">Staff</span>'}${permSummary(u)}</td>
     <td>${u.approved ? '<span class="badge in">Active</span>' : '<span class="badge out">Deactivated</span>'}</td>
     <td class="num">${u.entries}</td>
     <td class="muted hide-sm">${u.last_sign_in_at ? fmtDate(u.last_sign_in_at.slice(0, 10)) : 'Never'}</td>
@@ -3755,6 +3756,9 @@ Object.assign(ACTIONS, {
         <div style="display:flex;gap:8px"><input class="input" id="a-pass" name="password" value="${esc(genPassword())}"><button type="button" class="btn" data-act="gen-pass">Generate</button></div>
         <span class="hint">At least 6 characters. You will share it with your friend.</span></div>
       ${permFields()}
+      <div class="field"><label for="a-role">Role</label><select class="input" id="a-role" name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div>
+      <div class="field"><label for="a-pin">User PIN - 4 digit</label><input class="input" id="a-pin" name="user_pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Optional 4-digit PIN"></div>
+      <div class="field"><label for="a-until">Access Till Date</label><input class="input" id="a-until" name="access_until" type="date"><span class="hint">Khali chhorein to unlimited access.</span></div>
       <div class="field"><label for="a-open">Opening balance (${CFG.cur})</label><input class="input" id="a-open" name="opening" inputmode="decimal" value="0"></div></div>
       <div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Create user</button></div></form>`);
     syncPermBox($('#modal-root form'));
@@ -3820,12 +3824,22 @@ async adminCreate(form) {
       action: 'create', username: String(fd.get('username')).trim(),
       password: String(fd.get('password')), access: String(fd.get('access')) === 'cars_view' ? 'cars_view' : 'full',
       opening_balance: Number(fd.get('opening') || 0) || 0,
+      role: String(fd.get('role') || 'member') === 'admin' ? 'admin' : 'member',
+      access_until: String(fd.get('access_until') || '') || null,
     };
-    const btn = form.querySelector('button[type=submit]');
+    const rawPin = String(fd.get('user_pin') || '');
+    if (rawPin && !/^[0-9]{4}$/.test(rawPin)) return showErr('a-err', 'User PIN must be exactly 4 digits.');
+    if (rawPin) {
+      const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+      body.user_pin_salt = [...saltBytes].map(x => x.toString(16).padStart(2,'0')).join('');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.user_pin_salt + ':' + rawPin));
+      body.user_pin_hash = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2,'0')).join('');
+    }
+    const btn = form.querySelector('button[type=submit');
     btn.disabled = true;
     try {
       const res = await adminCall(body);
-      if (body.access === 'full' && res.id) { const pr = readPerms(form); if (pr.hide.length || PERM_KEYS.some((k) => pr[k] === false) || pr.home) await adminCall({ action: 'set_perms', id: res.id, perms: pr }); }
+      if (body.access === 'full' && body.role !== 'admin' && res.id) { const pr = readPerms(form); await adminCall({ action: 'set_perms', id: res.id, perms: pr }); }
       const url = location.origin;
       modal(`${modalHead('User created')}<div class="modal-b">
         <div class="ok-box">Account is ready${body.access === 'cars_view' ? ' (Diamond Car Zone – view only)' : ''}. Share these details with your friend:</div>
