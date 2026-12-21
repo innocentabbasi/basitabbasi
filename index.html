@@ -171,9 +171,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge.out { background: var(--out-bg); color: var(--out); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 
-.hk-sync-status { font-size: 12px; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--soft); }
-.hk-sync-status.offline { background: #7a2e0e; color: #fff; border-color: transparent; }
-.hk-sync-status button { border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; font-weight: 700; margin-left: 6px; }
 /* tables */
 .tbl-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
@@ -616,17 +613,23 @@ function byCategory(rows, field = 'debit') {
 const CAR_EXPENSE_DEFAULTS = ['TRANSFER FEE', 'FUEL', 'COMMISSION (WHEN PURCHASED)', 'COMMISSION (WHEN SOLD)', 'REPAIR'];
 const r2 = (n) => Math.round(n * 100) / 100;
 const hasAmount = (v) => v !== null && v !== undefined && v !== '' && num(v) > 0;
+const SALE_DUE_META = '__SALE_PAYMENT_DUE_DATE__';
+const CAR_PHOTO_META = '__CAR_PHOTO_DATA_URL__';
+const carPhoto = (d) => (Array.isArray(d?.expenses) ? d.expenses.find((e) => e.category === CAR_PHOTO_META)?.description : '') || '';
+const carSaleDueDate = (d) => (Array.isArray(d?.expenses) ? d.expenses.find((e) => e.category === SALE_DUE_META)?.description : '') || '';
 
 // Final amount = purchase + other expenses. Profit = sale - final (only once sold).
 // Partners share the profit in proportion to the amount each one put in.
 function carCalc(d) {
   const purchase = num(d.purchase_amount);
-  const exps = Array.isArray(d.expenses) ? d.expenses : [];
-  const expense = r2(exps.reduce((s, e) => s + num(e.amount), 0));
+  const exps = (Array.isArray(d.expenses) ? d.expenses : []).filter((e) => e.category !== SALE_DUE_META && e.category !== CAR_PHOTO_META);
+  const isSaleCommission = (e) => /COMMISSION.*WHEN SOLD|WHEN SOLD.*COMMISSION/i.test(e.category || '');
+  const saleCommission = r2(exps.filter(isSaleCommission).reduce((s, e) => s + num(e.amount), 0));
+  const expense = r2(exps.filter((e) => !isSaleCommission(e)).reduce((s, e) => s + num(e.amount), 0));
   const final = r2(purchase + expense);
   const sold = hasAmount(d.sale_amount);
   const sale = sold ? num(d.sale_amount) : 0;
-  const profit = sold ? r2(sale - final) : 0;
+  const profit = sold ? r2(sale - final - saleCommission) : 0;
   const people = (Array.isArray(d.shares) ? d.shares : []).filter((s) => String(s.person || '').trim());
   // Partners are entered with the amount they put in (stake); % = stake / total stake.
   // Older records may carry a plain percent instead; with neither, profit is split equally.
@@ -637,7 +640,7 @@ function carCalc(d) {
     const amount = !sold ? 0 : stakeTotal ? r2((profit * num(s.stake)) / stakeTotal) : r2((profit * percent) / 100);
     return { person: String(s.person).trim(), stake: num(s.stake), percent, amount };
   });
-  return { purchase, expense, final, sold, sale, profit, shares };
+  return { purchase, expense, saleCommission, final, sold, sale, profit, shares };
 }
 
 /* ---------- Partner investment, profit paid, car report, monthly business ---------- */
@@ -760,7 +763,7 @@ function monthlyBiz(history = [], payments = [], cars = []) {
 // Username -> login name (same rule the admin function uses).
 const slugify = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '').replace(/^[._-]+|[._-]+$/g, '');
 
-return { LOAN_KINDS, KIND_LABEL, LOAN_CAT, num, esc, fmt, fmt0, todayStr, fmtDate, monthLabel, currentYM, addMonths, parseAmount, sortTxns, withBalance, totals, monthRange, monthly, loanLedger, daysBetween, byCategory, CAR_EXPENSE_DEFAULTS, carCalc, pKey, carPaySummary, stockDays, partnerStats, carReport, monthlyBiz, slugify };
+return { LOAN_KINDS, KIND_LABEL, LOAN_CAT, num, esc, fmt, fmt0, todayStr, fmtDate, monthLabel, currentYM, addMonths, parseAmount, sortTxns, withBalance, totals, monthRange, monthly, loanLedger, daysBetween, byCategory, CAR_EXPENSE_DEFAULTS, SALE_DUE_META, carSaleDueDate, carPhoto, carCalc, pKey, carPaySummary, stockDays, partnerStats, carReport, monthlyBiz, slugify };
 </script>
 
 <script type="text/plain" id="src-core">
@@ -808,7 +811,7 @@ const S = {
   invHist: [], // partner investment history (date, amount, note)
   payments: [], // profit paid to partners (date, amount, note)
   carPay: [], // payments of cars (purchase / sale installments)
-  bin: { cars: [], inv: [], pay: [], cpay: [] }, // recycle bin
+  bin: { txns: [], cars: [], inv: [], pay: [], cpay: [] }, // recycle bin
   activity: null,
   activityErr: '',
   activityLoading: false,
@@ -1047,6 +1050,33 @@ async function loadBiz() {
 async function loadAll() {
   $('#app').innerHTML = '<div class="boot"><div class="spinner"></div></div>';
   try {
+    const queueKey = 'hk-pending-txns-' + S.user.id;
+    let queued = [];
+    try { queued = JSON.parse(localStorage.getItem(queueKey) || '[]'); } catch { queued = []; }
+    if (navigator.onLine && queued.length) {
+      const remaining = [];
+      const sameFields = (a, b) => ['txn_date','category_id','description','party'].every((k) => String(a?.[k] ?? '') === String(b?.[k] ?? '')) && ['credit','debit'].every((k) => Number(a?.[k] || 0) === Number(b?.[k] || 0));
+      for (const item of queued) {
+        if (item.conflict) { remaining.push(item); continue; }
+        if (item.op === 'update' && item.id) {
+          const current = await sb.from('transactions').select('*').eq('id', item.id).maybeSingle();
+          if (current.error || !current.data) { remaining.push(item); continue; }
+          if (item.original && (current.data.deleted_at || !sameFields(current.data, item.original))) {
+            item.conflict = true; item.server_snapshot = current.data; remaining.push(item); continue;
+          }
+          const { error } = await sb.from('transactions').update(item.payload).eq('id', item.id);
+          if (error) remaining.push(item);
+        } else {
+          const q = item.payload?.id
+            ? await sb.from('transactions').upsert(item.payload, { onConflict: 'id' }).select().single()
+            : await sb.from('transactions').insert(item.payload).select().single();
+          if (q.error) remaining.push(item);
+        }
+      }
+      queued = remaining;
+      localStorage.setItem(queueKey, JSON.stringify(remaining));
+      if (remaining.length === 0) store.set('hk-last-sync-' + S.user.id, new Date().toISOString());
+    }
     const [p, c, t] = await Promise.all([
       sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
       sb.from('categories').select('*').order('sort').order('name'),
@@ -1056,13 +1086,32 @@ async function loadAll() {
     if (c.error) throw c.error;
     S.profile = p.data;
     S.cats = c.data || [];
-    S.txns = t;
+    S.txns = t.filter((x) => !x.deleted_at);
+    S.bin.txns = t.filter((x) => !!x.deleted_at);
+    try {
+      const pending = JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]');
+      for (const item of pending) {
+        if (item.op === 'update' && item.id) {
+          const at = S.txns.findIndex((x) => x.id === item.id);
+          if (at >= 0) S.txns[at] = { ...S.txns[at], ...item.payload, _offline_pending: true, _sync_conflict: !!item.conflict };
+        } else {
+          const localId = item.local_id || item.payload?.id;
+          if (localId && !S.txns.some((x) => x.id === localId)) S.txns.push({ ...item.payload, id: localId, created_at: item.queued_at, _offline_pending: true });
+        }
+      }
+    } catch { /* ignore malformed local queue */ }
     enrich();
     await loadBiz();
-    if (window.HKOffline && navigator.onLine) window.HKOffline.markSync(S.user.id);
+    if (store.get('hk-bin-auto-30') !== '0') await purgeExpiredBin();
+    if (navigator.onLine && !JSON.parse(localStorage.getItem(queueKey) || '[]').length) store.set('hk-last-sync-' + S.user.id, new Date().toISOString());
     if (!S.ui.summaryStart) S.ui.summaryStart = store.get('hk-start') || '';
     routeFromHash();
     renderApp();
+    const conflict = queued.find((x) => x.conflict && !x.prompted);
+    if (conflict) {
+      // Keep the prompt repeatable if the user closes it without choosing a version.
+      modal(`${modalHead('Offline edit conflict')}<div class="modal-b"><p style="margin:0">This entry was changed on the server while your phone was offline. Do you want to keep your offline edit, or use the latest server version?</p></div><div class="modal-f"><button class="btn" data-act="offline-conflict-discard" data-id="${esc(conflict.id)}">Use server version</button><button class="btn primary" data-act="offline-conflict-keep" data-id="${esc(conflict.id)}">Keep my offline edit</button></div>`);
+    }
   } catch (e) {
     $('#app').innerHTML = `<div class="boot"><div class="card" style="padding:28px;max-width:420px;text-align:center">
       <h2>Could not load your data</h2><p class="muted">${esc(e.message || e)}</p>
@@ -1224,7 +1273,7 @@ function filterBar(key, { cat = false, type = true } = {}) {
   const f = S.ui.f[key] || {};
   const catOpts = visibleCats().sort((a, b) => a.sort - b.sort).map((c) => `<option value="${c.id}" ${f.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
   return `<div class="filters">
-    <input class="input" style="flex:1 1 200px" type="search" placeholder="Search description, name, category…" value="${esc(f.q || '')}" data-f="${key}.q" aria-label="Search">
+    <input class="input" style="flex:1 1 200px" type="search" placeholder="${key === 'transactions' ? 'Search Entry' : 'Search description, name, category…'}" value="${esc(f.q || '')}" data-f="${key}.q" aria-label="Search">
     ${cat ? `<select class="input" style="flex:0 1 220px" data-f="${key}.cat" aria-label="Category"><option value="">All categories</option>${catOpts}</select>` : ''}
     ${type ? `<select class="input" style="flex:0 1 150px" data-f="${key}.type" aria-label="Type"><option value="">In &amp; Out</option><option value="in" ${f.type === 'in' ? 'selected' : ''}>Credited (IN)</option><option value="out" ${f.type === 'out' ? 'selected' : ''}>Debited (OUT)</option></select>` : ''}
     <input class="input" style="flex:0 1 160px" type="month" value="${esc(f.month || '')}" data-f="${key}.month" aria-label="Month">
@@ -1895,7 +1944,7 @@ sb.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT') {
     hkCacheClear();
     setTimeout(() => {
-      S.user = null; S.profile = null; S.cats = []; S.txns = []; S.rows = []; S.cars = []; S.invest = []; S.invHist = []; S.payments = []; S.carPay = []; S.bin = { cars: [], inv: [], pay: [], cpay: [] }; S.activity = null; DM.rows = null; DM.counts = {}; S.invErr = ''; S.payErr = ''; S.bizErr = '';
+      S.user = null; S.profile = null; S.cats = []; S.txns = []; S.rows = []; S.cars = []; S.invest = []; S.invHist = []; S.payments = []; S.carPay = []; S.bin = { txns: [], cars: [], inv: [], pay: [], cpay: [] }; S.activity = null; DM.rows = null; DM.counts = {}; S.invErr = ''; S.payErr = ''; S.bizErr = '';
       S.admin = { users: null, loading: false, error: '' };
       applyPerms();
       S.ui.f = {}; S.ui.pages = {}; S.ui.summaryStart = '';
@@ -1932,7 +1981,12 @@ function summaryPage() {
   const ret = loanPending('taken');
   const months = L.monthly(rows, summaryStartYM(), Math.min(36, Math.max(3, Number(CFG.sum_months) || 13)));
   const mt = months.reduce((a, m) => ({ i: a.i + m.income, e: a.e + m.expense }), { i: 0, e: 0 });
-  const today = L.fmtDate(L.todayStr());
+  const todayStr = L.todayStr();
+  const today = L.fmtDate(todayStr);
+  const todayRows = rows.filter((r) => String(r.txn_date || '').slice(0, 10) === todayStr);
+  const todayIncome = todayRows.reduce((sum, r) => sum + num(r.credit), 0);
+  const todayExpense = todayRows.reduce((sum, r) => sum + num(r.debit), 0);
+  const todayBalance = todayIncome - todayExpense;
 
   const monthRows = months.map((m) => `<tr>
     <td>${esc(m.label)}</td>
@@ -1988,6 +2042,14 @@ function summaryPage() {
   const body = sumOrder().filter((k) => !hidden.includes(k)).map((k) => parts[k]()).join('');
 
   return `
+  <section class="card" style="margin-bottom:16px">
+    <div class="card-h"><h2>Today's Summary</h2></div>
+    <div class="card-b"><div class="grid g3">
+      ${kpi('Today Income', money(todayIncome), '', 'in')}
+      ${kpi('Today Expense', money(todayExpense), '', 'out')}
+      ${kpi('Today Balance', money(todayBalance), 'Income − Expense', todayBalance < 0 ? 'out' : 'in')}
+    </div></div>
+  </section>
   <div class="page-actions">
     <button class="btn primary" data-act="add-entry">${ico('plus')} Add entry</button>
     <span class="spacer"></span>
@@ -2099,16 +2161,32 @@ Object.assign(ACTIONS, {
   },
 'del-txn'(el) {
     const t = S.rows.find((r) => r.id === el.dataset.id);
-    confirmModal('Delete entry?', `${esc(fmtDate(t.txn_date))} · ${esc(t.cat)} · ${fmtc(t.credit || t.debit)}${t.description ? ' · ' + esc(t.description) : ''}<br><span class="muted">This cannot be undone.</span>`, 'confirm-del-txn', `data-id="${t.id}"`);
+    confirmModal('Delete entry?', `${esc(fmtDate(t.txn_date))} · ${esc(t.cat)} · ${fmtc(t.credit || t.debit)}${t.description ? ' · ' + esc(t.description) : ''}<br><span class="muted">It will move to the Recycle bin.</span>`, 'confirm-del-txn', `data-id="${t.id}"`);
   },
 async 'confirm-del-txn'(el) {
-    const { error } = await sb.from('transactions').delete().eq('id', el.dataset.id);
+    const { error } = await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', el.dataset.id);
     if (error) return toast(error.message, 'error');
     S.txns = S.txns.filter((t) => t.id !== el.dataset.id);
     enrich();
     closeModal();
     renderApp();
     toast('Entry deleted');
+  },
+async 'offline-conflict-keep'(el) {
+    const key = 'hk-pending-txns-' + S.user.id;
+    const pending = JSON.parse(localStorage.getItem(key) || '[]');
+    const item = pending.find((x) => x.op === 'update' && x.id === el.dataset.id);
+    if (!item) return closeModal();
+    const { error } = await sb.from('transactions').update(item.payload).eq('id', item.id);
+    if (error) return toast(error.message, 'error');
+    localStorage.setItem(key, JSON.stringify(pending.filter((x) => x !== item)));
+    closeModal(); await loadAll(); toast('Offline edit synced');
+  },
+async 'offline-conflict-discard'(el) {
+    const key = 'hk-pending-txns-' + S.user.id;
+    const pending = JSON.parse(localStorage.getItem(key) || '[]');
+    localStorage.setItem(key, JSON.stringify(pending.filter((x) => !(x.op === 'update' && x.id === el.dataset.id))));
+    closeModal(); await loadAll(); toast('Latest server version restored');
   },
 });
 
@@ -2134,34 +2212,44 @@ async entry(form) {
     };
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
-    if (window.HKOffline && (!navigator.onLine || String(id || '').startsWith('offline:'))) {
+    if (!navigator.onLine) {
       try {
-        const saved = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id });
-        S.txns = id
-          ? S.txns.map((t) => (t.id === id ? saved : t))
-          : [...S.txns, saved];
+        const key = 'hk-pending-txns-' + S.user.id;
+        const pending = JSON.parse(localStorage.getItem(key) || '[]');
+        const now = new Date().toISOString();
+        if (id && pending.some((x) => (x.op === 'insert' || !x.op) && (x.local_id === id || x.payload?.id === id))) {
+          const queuedInsert = pending.find((x) => x.local_id === id || x.payload?.id === id);
+          if (queuedInsert) queuedInsert.payload = { ...queuedInsert.payload, ...payload };
+        } else if (id) {
+          const existing = S.txns.find((x) => x.id === id);
+          const queuedEdit = pending.find((x) => x.op === 'update' && x.id === id);
+          if (queuedEdit) queuedEdit.payload = { ...queuedEdit.payload, ...payload };
+          else pending.push({ op: 'update', id, payload, original: existing ? Object.fromEntries(['txn_date','category_id','description','party','credit','debit'].map((k) => [k, existing[k] ?? null])) : null, queued_at: now });
+        } else {
+          const localId = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); }));
+          payload.id = localId;
+          pending.push({ op: 'insert', local_id: localId, payload, queued_at: now });
+          S.txns = [...S.txns, { ...payload, id: localId, created_at: now, _offline_pending: true }];
+        }
+        localStorage.setItem(key, JSON.stringify(pending));
+        if (id) S.txns = S.txns.map((t) => t.id === id ? { ...t, ...payload, _offline_pending: true } : t);
         enrich(); closeModal(); renderApp();
-        toast(id ? 'Entry updated — sync pending' : 'Entry saved offline — sync pending');
-        return;
-      } catch (e) { btn.disabled = false; return showErr('f-err', e.message || 'Offline save failed.'); }
+        toast('Offline save ho gayi. Internet aate hi sync hogi.');
+      } catch (e) { btn.disabled = false; return showErr('f-err', 'Offline save nahi ho saki. Phone storage check karein.'); }
+      return;
     }
     const q = id
       ? sb.from('transactions').update(payload).eq('id', id).select().single()
       : sb.from('transactions').insert(payload).select().single();
     const { data, error } = await q;
     if (error) {
-      if (window.HKOffline && /fetch|network|offline|failed to fetch|load failed/i.test(String(error.message || error))) {
-        try {
-          const saved = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id });
-          S.txns = id ? S.txns.map((t) => (t.id === id ? saved : t)) : [...S.txns, saved];
-          enrich(); closeModal(); renderApp(); toast('Connection dropped — entry saved offline'); return;
-        } catch (qe) { /* show the original server error below */ }
-      }
       btn.disabled = false;
       return showErr('f-err', error.message);
     }
-    S.txns = id ? S.txns.map((t) => (t.id === id ? { ...t, ...data } : t)) : [...S.txns, data];
-    enrich(); closeModal(); renderApp();
+    S.txns = id ? S.txns.map((t) => (t.id === id ? data : t)) : [...S.txns, data];
+    enrich();
+    closeModal();
+    renderApp();
     toast(id ? 'Entry updated' : 'Entry saved');
   },
 });
@@ -2191,7 +2279,13 @@ const personIds = (side, name) => S.rows.filter((r) => loanKinds(side).includes(
 function loanSection(side) {
   const m = LOAN_SIDES[side];
   const { led, open } = loanPending(side);
-  const list = S.ui.showSettled ? led.people : open;
+  const lf = S.ui.f.loans || {};
+  const q = String(lf.q || '').trim().toLowerCase();
+  const status = lf.status || 'pending';
+  const list = led.people.filter((p) => {
+    const settled = Math.abs(p.pending) <= 0.004;
+    return (status === 'clear' ? settled : !settled) && (!q || p.name.toLowerCase().includes(q));
+  });
   const r2 = (n) => Math.round(n * 100) / 100;
   const sum = (k) => r2(list.reduce((t, p) => t + p[k], 0));
   const body = list.map((p) => {
@@ -2239,12 +2333,17 @@ function loansPage() {
     ${loanKpi('given')}
     ${loanKpi('taken')}
   </div>
-  <div class="page-actions">
-    <button class="btn" data-act="toggle-settled">${S.ui.showSettled ? 'Hide settled names' : 'Show settled names'}</button>
+  <div class="page-actions" style="gap:10px;flex-wrap:wrap">
+    <input class="input" style="flex:1 1 220px;max-width:420px" type="search" placeholder="Search Person" aria-label="Search Person" value="${esc((S.ui.f.loans || {}).q || '')}" data-f="loans.q">
+    <select class="input" style="flex:0 1 160px" aria-label="Loan status filter" data-f="loans.status">
+      <option value="pending" ${((S.ui.f.loans || {}).status || 'pending') === 'pending' ? 'selected' : ''}>Pending</option>
+      <option value="clear" ${(S.ui.f.loans || {}).status === 'clear' ? 'selected' : ''}>Clear</option>
+    </select>
     <span class="spacer"></span>
     ${feat('xlsx') ? `<button class="btn" data-act="export-page" data-key="loans">${ico('download')} Export Excel</button>` : ''}
   </div>
-  <div class="grid" style="align-items:start">${loanSection('given')}${loanSection('taken')}</div>`;
+  ${registerResults('loans', () => `<div class="grid" style="align-items:start">${loanSection('given')}${loanSection('taken')}</div>`)}
+  `;
 }
 
 function loanModal({ side, back = false, id, name = '' } = {}) {
@@ -2338,7 +2437,7 @@ person(el) { personModal(el.dataset.name, el.dataset.side); },
 async 'confirm-person-del'(el) {
     const ids = personIds(el.dataset.side, el.dataset.name);
     if (!ids.length) return closeModal();
-    const { error } = await sb.from('transactions').delete().in('id', ids);
+    const { error } = await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).in('id', ids);
     if (error) return toast(error.message, 'error');
     S.txns = S.txns.filter((t) => !ids.includes(t.id));
     enrich();
@@ -2370,22 +2469,38 @@ async loan(form) {
         txn_date: date, category_id: cat.id, party, description: String(fd.get('desc') || '').trim() || null,
         credit: isCredit ? amount : 0, debit: isCredit ? 0 : amount,
       };
-      let data, error;
-      if (window.HKOffline && (!navigator.onLine || String(id || '').startsWith('offline:'))) {
-        data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id });
-      } else {
-        const result = id
-          ? await sb.from('transactions').update(payload).eq('id', id).select().single()
-          : await sb.from('transactions').insert(payload).select().single();
-        data = result.data; error = result.error;
-        if (error && window.HKOffline && /fetch|network|offline|failed to fetch|load failed/i.test(String(error.message || error))) {
-          data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id }); error = null;
+      if (!navigator.onLine) {
+        const key = 'hk-pending-txns-' + S.user.id;
+        const pending = JSON.parse(localStorage.getItem(key) || '[]');
+        const now = new Date().toISOString();
+        if (id && pending.some((x) => (x.op === 'insert' || !x.op) && (x.local_id === id || x.payload?.id === id))) {
+          const queuedInsert = pending.find((x) => x.local_id === id || x.payload?.id === id);
+          queuedInsert.payload = { ...queuedInsert.payload, ...payload };
+        } else if (id) {
+          const existing = S.txns.find((x) => x.id === id);
+          const queuedEdit = pending.find((x) => x.op === 'update' && x.id === id);
+          if (queuedEdit) queuedEdit.payload = { ...queuedEdit.payload, ...payload };
+          else pending.push({ op: 'update', id, payload, original: existing ? Object.fromEntries(['txn_date','category_id','description','party','credit','debit'].map((k) => [k, existing[k] ?? null])) : null, queued_at: now });
+        } else {
+          const localId = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); }));
+          payload.id = localId;
+          pending.push({ op: 'insert', local_id: localId, payload, queued_at: now });
+          S.txns = [...S.txns, { ...payload, id: localId, created_at: now, _offline_pending: true }];
         }
+        localStorage.setItem(key, JSON.stringify(pending));
+        if (id) S.txns = S.txns.map((t) => t.id === id ? { ...t, ...payload, _offline_pending: true } : t);
+        enrich(); closeModal(); renderApp(); toast('Loan offline save ho gaya. Internet aate hi sync hoga.');
+        return;
       }
+      const { data, error } = id
+        ? await sb.from('transactions').update(payload).eq('id', id).select().single()
+        : await sb.from('transactions').insert(payload).select().single();
       if (error) throw error;
-      S.txns = id ? S.txns.map((t) => (t.id === id ? { ...t, ...data } : t)) : [...S.txns, data];
-      enrich(); closeModal(); renderApp();
-      toast(navigator.onLine ? 'Saved' : 'Saved offline — sync pending');
+      S.txns = id ? S.txns.map((t) => (t.id === id ? data : t)) : [...S.txns, data];
+      enrich();
+      closeModal();
+      renderApp();
+      toast('Saved');
     } catch (e) {
       btn.disabled = false;
       showErr('f-err', e.message || String(e));
@@ -2450,7 +2565,7 @@ function carsTable() {
   if (!list.length) return emptyBox('Nothing matches', 'Try clearing the search.');
   const order = (arr) => (S.ui.newest ? [...arr].reverse() : arr);
   const acts = (r) => `<td class="act"><button class="btn sm icon" data-act="car-view" data-id="${r.id}" aria-label="Details">${ico('eye')}</button>${canEdit() ? ` <button class="btn sm icon" data-act="car-edit" data-id="${r.id}" aria-label="Edit">${ico('edit')}</button> <button class="btn sm icon danger" data-act="car-del" data-id="${r.id}" aria-label="Delete">${ico('trash')}</button>` : ''}</td>`;
-  const name = (r) => `<td><b>${esc(r.vehicle_name)}</b>${r.vehicle_number ? `<div class="muted hint">${esc(r.vehicle_number)}</div>` : ''}</td>`;
+  const name = (r) => `<td><div style="display:flex;align-items:center;gap:9px">${L.carPhoto(r) ? `<img src="${esc(L.carPhoto(r))}" alt="Vehicle photo" style="width:54px;height:42px;object-fit:cover;border-radius:7px;border:1px solid var(--line)">` : `<span style="width:54px;height:42px;display:grid;place-items:center;background:var(--soft);border-radius:7px;color:var(--muted)">${ico('car')}</span>`}<span><b>${esc(r.vehicle_name)}</b>${r.vehicle_number ? `<div class="muted hint">${esc(r.vehicle_number)}</div>` : ''}</span></div></td>`;
 
   const unsold = list.filter((r) => !r.c.sold);
   const sold = list.filter((r) => r.c.sold);
@@ -2532,7 +2647,7 @@ function carsPage() {
   <div class="grid g2" style="margin-bottom:18px;align-items:start">${historyCard()}${paymentsCard()}</div>
   <section class="card" style="margin-bottom:18px">
     <div class="filters">
-      <input class="input" style="flex:1 1 200px" type="search" placeholder="Search vehicle, number, partner…" value="${esc(f.q || '')}" data-f="cars.q" aria-label="Search">
+      <input class="input" style="flex:1 1 200px" type="search" placeholder="Search Car" value="${esc(f.q || '')}" data-f="cars.q" aria-label="Search">
       <button class="btn" data-act="sort-toggle" data-key="cars">${S.ui.newest ? 'Newest first' : 'Oldest first'}</button>
     </div>
   </section>
@@ -2683,9 +2798,13 @@ const carShareRow = (s = {}) => { const st = s.stake ?? s.percent; return `<div 
 
 function carModal(id) {
   const d = id ? S.cars.find((x) => x.id === id) : null;
-  const exps = d ? (d.expenses || []) : L.CAR_EXPENSE_DEFAULTS.map((category) => ({ category }));
+  const allExps = d ? (d.expenses || []) : L.CAR_EXPENSE_DEFAULTS.map((category) => ({ category }));
+  const saleDueDate = d ? L.carSaleDueDate(d) : '';
+  const visibleExps = allExps.filter((e) => e.category !== L.SALE_DUE_META && e.category !== '__CAR_PHOTO_DATA_URL__');
+  const saleCommission = d ? (visibleExps.filter((e) => /COMMISSION.*WHEN SOLD|WHEN SOLD.*COMMISSION/i.test(e.category || '')).reduce((n, e) => n + L.num(e.amount), 0)) : 0;
+  const exps = visibleExps.filter((e) => !/COMMISSION.*WHEN SOLD|WHEN SOLD.*COMMISSION/i.test(e.category || ''));
   const shares = d && (d.shares || []).length ? d.shares : [{}, {}];
-  const cats = [...new Set([...L.CAR_EXPENSE_DEFAULTS, ...S.cars.flatMap((c) => (c.expenses || []).map((e) => e.category))].filter(Boolean))];
+  const cats = [...new Set([...L.CAR_EXPENSE_DEFAULTS, ...S.cars.flatMap((c) => (c.expenses || []).filter((e) => e.category !== L.SALE_DUE_META && e.category !== '__CAR_PHOTO_DATA_URL__').map((e) => e.category))].filter(Boolean))];
   const people = [...new Set(S.cars.flatMap((c) => (c.shares || []).map((s) => s.person)).filter(Boolean))];
   modal(`<form data-form="carDeal" data-id="${esc(id || '')}" novalidate autocomplete="off">
     ${modalHead(d ? 'Edit vehicle' : 'Add vehicle')}
@@ -2695,17 +2814,20 @@ function carModal(id) {
         <div class="field"><label for="c-date">Purchase date <span class="req">*</span></label><input class="input" id="c-date" name="date" type="date" required value="${d ? d.deal_date : L.todayStr()}"></div>
         <div class="field"><label for="c-vname">Vehicle name <span class="req">*</span></label><input class="input" id="c-vname" name="vname" value="${esc(d?.vehicle_name || '')}" placeholder="e.g. Toyota Corolla 2018"></div>
       </div>
+      <div class="field"><label for="c-photo">Vehicle photo</label><input class="input" id="c-photo" type="file" accept="image/*"><input type="hidden" name="car_photo" value="${esc(L.carPhoto(d))}"><div id="c-photo-preview" style="margin-top:8px">${L.carPhoto(d) ? `<img src="${esc(L.carPhoto(d))}" alt="Vehicle photo preview" style="width:120px;height:82px;object-fit:cover;border-radius:9px;border:1px solid var(--line)">` : ''}</div><span class="hint">Choose a photo from your phone or computer.</span></div>
       <div class="row2">
         <div class="field"><label for="c-vnum">Vehicle number</label><input class="input" id="c-vnum" name="vnumber" value="${esc(d?.vehicle_number || '')}" placeholder="e.g. LEB-1234"></div>
         <div class="field"><label for="c-buy">Purchased amount (PKR) <span class="req">*</span></label><input class="input" id="c-buy" name="purchase" inputmode="decimal" value="${d ? esc(String(d.purchase_amount)) : ''}" placeholder="e.g. 2500000"></div>
       </div>
-      <div class="sec-t">Other expenses <span class="spacer"></span><button type="button" class="btn sm" data-act="car-add-exp">${ico('plus')} Add expense</button></div>
+      <div class="sec-t">Purchase expenses <span class="spacer"></span><button type="button" class="btn sm" data-act="car-add-exp">${ico('plus')} Add expense</button></div>
       <div id="exp-rows">${exps.map(carExpRow).join('')}</div>
       <datalist id="exp-cats">${cats.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
       <div class="row2" style="margin-top:12px">
         <div class="field"><label for="c-sale">Sale amount (PKR)</label><input class="input" id="c-sale" name="sale" inputmode="decimal" value="${d && d.sale_amount ? esc(String(d.sale_amount)) : ''}" placeholder="Leave empty until sold"></div>
         <div class="field"><label for="c-sdate">Sale date</label><input class="input" id="c-sdate" name="sale_date" type="date" value="${d?.sale_date || ''}"></div>
+        <div class="field"><label for="c-commission">Sale commission (PKR)</label><input class="input" id="c-commission" name="sale_commission" inputmode="decimal" value="${saleCommission ? esc(String(saleCommission)) : ''}" placeholder="Commission paid on sale"></div>
       </div>
+      <div class="field"><label for="c-sdue">Sale ki baqi payment ki due date</label><input class="input" id="c-sdue" name="sale_due_date" type="date" value="${esc(saleDueDate)}"><span class="hint">Jis din buyer se baqi raqam (misal: 12 lakh) leni hai, woh tareekh yahan likhein.</span></div>
       <label style="display:flex;gap:8px;align-items:center;margin:10px 0 4px"><input type="checkbox" name="buy_inst" ${d?.buy_installments ? 'checked' : ''}> <span>Khareed ki payment qiston mein hai (advance + baad mein)</span></label>
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" name="sell_inst" ${d?.sell_installments ? 'checked' : ''}> <span>Sale ki payment qiston mein hogi (advance + baad mein)</span></label>
       <span class="hint">Qiston wali gari ki payments gari ki detail (eye button) mein likhein. Jin gariyon par ye tick nahi, un ki payment poori maani jati hai.</span>
@@ -2730,6 +2852,7 @@ function updateCarPreview() {
   let exp = 0;
   form.querySelectorAll('[name=x_amt]').forEach((el) => { exp += a(el); });
   const sale = a(form.elements.sale);
+  const commission = a(form.elements.sale_commission);
   const final = purchase + exp;
   const srows = [...form.querySelectorAll('[data-row=share]')];
   const stakes = srows.map((r) => a(r.querySelector('[name=s_amt]')));
@@ -2747,7 +2870,7 @@ function updateCarPreview() {
   }
   box.innerHTML = `<div><div class="l">Final amount of car</div><div class="v">${money(final)}</div></div>
     <div><div class="l">Sale amount</div><div class="v">${sale ? money(sale) : '–'}</div></div>
-    <div><div class="l">Profit</div><div class="v ${sale ? signCls(sale - final) : ''}">${sale ? money(sale - final) : '–'}</div></div>`;
+    <div><div class="l">Profit</div><div class="v ${sale ? signCls(sale - final) : ''}">${sale ? money(sale - final - commission) : '–'}</div></div>`;
 }
 
 function readCarForm(form) {
@@ -2757,6 +2880,8 @@ function readCarForm(form) {
   const purchase = L.parseAmount(v('purchase'));
   if (!(purchase > 0)) return { error: 'Enter a valid purchased amount (for example 2500000).' };
   const expenses = [];
+  const photo = String(form.elements.car_photo?.value || '').trim();
+  if (photo) expenses.push({ category: '__CAR_PHOTO_DATA_URL__', amount: 0, description: photo });
   for (const row of form.querySelectorAll('[data-row=exp]')) {
     const category = row.querySelector('[name=x_cat]').value.trim().toUpperCase();
     const raw = row.querySelector('[name=x_amt]').value.trim();
@@ -2767,11 +2892,18 @@ function readCarForm(form) {
     if (!category) return { error: 'Give every expense a name (for example FUEL or REPAIR).' };
     expenses.push({ category, amount, description });
   }
+  const commissionRaw = v('sale_commission');
+  const commission = commissionRaw ? L.parseAmount(commissionRaw) : 0;
+  if (commissionRaw && !(commission >= 0)) return { error: 'Sale commission is not valid.' };
+  if (commission > 0) expenses.push({ category: 'COMMISSION (WHEN SOLD)', amount: commission, description: 'Sale commission' });
   let sale = null;
   if (v('sale')) {
     sale = L.parseAmount(v('sale'));
     if (!(sale > 0)) return { error: 'Sale amount is not valid. Leave it empty if the car is not sold yet.' };
   }
+  const saleDueDate = v('sale_due_date');
+  if (saleDueDate && !sale) return { error: 'Sale ki due date se pehle Sale amount enter karein.' };
+  if (saleDueDate) expenses.push({ category: L.SALE_DUE_META, amount: 0, description: saleDueDate });
   const shares = [];
   for (const row of form.querySelectorAll('[data-row=share]')) {
     const person = row.querySelector('[name=s_person]').value.trim();
@@ -2812,7 +2944,9 @@ function carPayBlock(d, kind) {
   } else {
     const rows = list.map((x) => `<tr><td style="white-space:nowrap">${fmtDate(x.pay_date)}</td><td class="num" style="font-weight:700">${fmt(x.amount)}</td><td class="desc">${esc(x.note || '')}</td>
       <td class="act">${canEdit() ? `<button class="btn sm icon" data-act="cpay-edit" data-id="${x.id}" aria-label="Edit">${ico('edit')}</button> <button class="btn sm icon danger" data-act="cpay-del" data-id="${x.id}" aria-label="Delete">${ico('trash')}</button>` : ''}</td></tr>`).join('');
-    body = `<div style="margin-bottom:8px;font-weight:600">${isBuy ? 'Total' : 'Sale'} ${fmt(total)} · ${word} ${fmt(paid)} · <span style="color:${due > 0.5 ? 'var(--out)' : 'var(--in)'}">${dueWord} ${fmt(Math.max(0, due))}</span>${due < -0.5 ? ` <span class="hint">(${fmt(-due)} zyada)</span>` : ''}</div>
+    const dueDate = !isBuy ? L.carSaleDueDate(d) : '';
+    const dueDateNote = dueDate && due > 0.5 ? `<div class="hint" style="margin:4px 0 8px">${new Date(dueDate + 'T00:00:00') < new Date(L.todayStr() + 'T00:00:00') ? '<b style="color:var(--out)">Payment overdue:</b>' : '<b>Payment due:</b>'} ${fmtDate(dueDate)} · Baqi ${fmt(due)}</div>` : '';
+    body = `<div style="margin-bottom:8px;font-weight:600">${isBuy ? 'Total' : 'Sale'} ${fmt(total)} · ${word} ${fmt(paid)} · <span style="color:${due > 0.5 ? 'var(--out)' : 'var(--in)'}">${dueWord} ${fmt(Math.max(0, due))}</span>${due < -0.5 ? ` <span class="hint">(${fmt(-due)} zyada)</span>` : ''}</div>${dueDateNote}
       ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="hint">Abhi koi payment nahi likhi.</div>'}
       ${canEdit() ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="cpay-add" data-car="${d.id}" data-kind="${kind}">${ico('plus')} Payment likhein</button><button class="btn sm" data-act="cpay-mode" data-id="${d.id}" data-kind="${kind}" data-on="0">Qiston band karein</button></div>` : ''}`;
   }
@@ -2823,17 +2957,21 @@ function carView(id) {
   const d = carRows().find((x) => x.id === id);
   if (!d) return;
   const c = d.c;
-  const exp = d.expenses.map((e) => [esc(e.category + (e.description ? ` – ${e.description}` : '')), fmt(e.amount)]);
+  const exp = d.expenses.filter((e) => e.category !== L.SALE_DUE_META && e.category !== '__CAR_PHOTO_DATA_URL__').map((e) => [esc(e.category + (e.description ? ` – ${e.description}` : '')), fmt(e.amount)]);
+  const saleDueDate = L.carSaleDueDate(d);
   modal(`${modalHead(d.vehicle_name + (d.vehicle_number ? ` · ${d.vehicle_number}` : ''))}
     <div class="modal-b">
+      ${L.carPhoto(d) ? `<img src="${esc(L.carPhoto(d))}" alt="${esc(d.vehicle_name)}" style="display:block;width:100%;max-height:210px;object-fit:contain;background:var(--soft);border-radius:10px;margin-bottom:14px">` : ''}
       ${kv([
         ['Purchase date', fmtDate(d.deal_date)],
         ['Purchased amount', fmt(c.purchase)],
         ...exp,
-        ['Other expenses total', fmt(c.expense)],
+        ['Purchase expenses total', fmt(c.expense)],
+        ['Sale commission', fmt(c.saleCommission)],
         ['Final amount of car', fmt(c.final), 'total'],
         ['Sale amount', c.sold ? fmt(c.sale) : 'Not sold yet'],
         ['Sale date', d.sale_date ? fmtDate(d.sale_date) : '–'],
+        ...(saleDueDate ? [['Baqi sale payment ki due date', fmtDate(saleDueDate)]] : []),
         ['Profit', c.sold ? fmt(c.profit) : '–', c.sold ? signCls(c.profit) : ''],
         ...(c.sold ? [] : [['Stock mein', `${d.days} din`]]),
       ])}
@@ -2841,7 +2979,7 @@ function carView(id) {
       ${carPayBlock(d, 'purchase')}
       ${carPayBlock(d, 'sale')}
     </div>
-    <div class="modal-f"><button class="btn" data-act="close-modal">Close</button>${canEdit() ? `<button class="btn primary" data-act="car-edit" data-id="${d.id}">Edit</button>` : ''}</div>`, true);
+    <div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn primary" data-act="car-share-pdf" data-id="${d.id}">Share on WhatsApp</button>${canEdit() ? `<button class="btn" data-act="car-edit" data-id="${d.id}">Edit</button>` : ''}</div>`, true);
 }
 
 function cpayModal({ carId, kind, id }) {
@@ -2881,17 +3019,11 @@ async function saveEntry(form, kind) {
   const payload = { partner_name: name, amount, note: note || null, [isInv ? 'entry_date' : 'pay_date']: date };
   const btn = form.querySelector('button[type=submit]');
   btn.disabled = true;
-  let data, error;
-  if (window.HKOffline && (!navigator.onLine || String(id || '').startsWith('offline:'))) {
-    try { data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id, table: table }); }
-    catch (e) { btn.disabled = false; return showErr('f-err', e.message || 'Offline save failed.'); }
-  } else {
-    const q = id ? sb.from(table).update(payload).eq('id', id).select().single() : sb.from(table).insert(payload).select().single();
-    const result = await q; data = result.data; error = result.error;
-    if (error && window.HKOffline && /fetch|network|offline|failed to fetch|load failed/i.test(String(error.message || error))) {
-      try { data = await window.HKOffline.enqueue({ id: id || null, payload, userId: S.user.id, table: table }); error = null; } catch (e) { /* report original error */ }
-    }
-    if (error) { btn.disabled = false; return showErr('f-err', error.message); }
+  const q = id ? sb.from(table).update(payload).eq('id', id).select().single() : sb.from(table).insert(payload).select().single();
+  const { data, error } = await q;
+  if (error) {
+    btn.disabled = false;
+    return showErr('f-err', error.message);
   }
   const key = isInv ? 'invHist' : 'payments';
   S[key] = id ? S[key].map((v) => (v.id === id ? data : v)) : [...S[key], data];
@@ -2905,7 +3037,7 @@ function carsAOA() {
   const head = ['S No', 'Date', 'Vehicle Name', 'Vehicle Number', 'Purchased Amount PKR', 'Other Expense', 'Expense Details', 'Final Amount of Car', 'Sale Amount', 'Profit', 'Share Person / Shared Amount'];
   return [head, ...carRows().map((r) => [
     r.sr, r.deal_date, r.vehicle_name, r.vehicle_number || '', r.c.purchase, r.c.expense,
-    r.expenses.map((e) => `${e.category}: ${fmt(e.amount)}${e.description ? ` (${e.description})` : ''}`).join('; '),
+    r.expenses.filter((e) => e.category !== L.SALE_DUE_META && e.category !== '__CAR_PHOTO_DATA_URL__').map((e) => `${e.category}: ${fmt(e.amount)}${e.description ? ` (${e.description})` : ''}`).join('; '),
     r.c.final, r.c.sold ? r.c.sale : '', r.c.sold ? r.c.profit : '',
     r.c.shares.map((s) => `${s.person} (${s.percent}%): ${r.c.sold ? L.fmt0(s.amount) : '-'}`).join('; '),
   ])];
@@ -2946,11 +3078,41 @@ const bizSheets = () => [
 ];
 
 document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('form[data-form=carDeal]')) updateCarPreview(); });
+document.addEventListener('change', (e) => { if (e.target.id !== 'c-photo') return; const file=e.target.files && e.target.files[0]; if (!file) return; if (!file.type.startsWith('image/')) { toast('Please choose an image file.', 'error'); e.target.value=''; return; } const reader=new FileReader(); reader.onload=()=>{ const img=new Image(); img.onload=()=>{ const max=1100, scale=Math.min(1,max/Math.max(img.width,img.height)); const canvas=document.createElement('canvas'); canvas.width=Math.max(1,Math.round(img.width*scale)); canvas.height=Math.max(1,Math.round(img.height*scale)); canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height); const data=canvas.toDataURL('image/jpeg',0.78); const hidden=e.target.form.elements.car_photo; hidden.value=data; const box=document.getElementById('c-photo-preview'); if(box) box.innerHTML=`<img src="${data}" alt="Vehicle photo preview" style="width:120px;height:82px;object-fit:cover;border-radius:9px;border:1px solid var(--line)">`; }; img.src=reader.result; }; reader.readAsDataURL(file); });
+
+function carPdfBlob(d) {
+  const c=L.carCalc(d);
+  const exps=(d.expenses||[]).filter(e=>e.category!==L.SALE_DUE_META && e.category!=='__CAR_PHOTO_DATA_URL__');
+  const partnerShare=c.shares.length ? c.shares.map(x=>`${x.person}: ${L.fmt0(x.amount)} (${x.percent}%)`).join(' | ') : '–';
+  const lines=[
+    ['Vehicle Name',d.vehicle_name],['Vehicle Number',d.vehicle_number||'–'],['Purchase Date',fmtDate(d.deal_date)],
+    ['Purchase Price',`PKR ${fmt(c.purchase)}`],['Expenses',exps.length?exps.map(x=>`${x.category}: ${fmt(x.amount)}`).join(' | '):'None'],
+    ['Total Cost',`PKR ${fmt(c.final)}`],['Sale Price',c.sold?`PKR ${fmt(c.sale)}`:'Not sold yet'],
+    ['Profit / Loss',c.sold?`PKR ${fmt(c.profit)}`:'–'],['Partner Share',partnerShare]
+  ];
+  const ascii=v=>String(v??'').normalize('NFKD').replace(/[^\x20-\x7E]/g,' ').replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+  const wrap=(v,n=76)=>{const a=String(v||'').split(/\s+/),out=[];let line='';for(const w of a){if((line+' '+w).trim().length>n&&line){out.push(line);line=w}else line=(line+' '+w).trim()}if(line)out.push(line);return out.length?out:['–']};
+  let y=748, ops=['0.04 0.30 0.27 rg','BT /F1 19 Tf 48 770 Td (DIAMOND CAR ZONE) Tj ET','0.04 0.30 0.27 rg','0.7 w 48 756 m 547 756 l S'];
+  for(const [label,value] of lines){const chunks=wrap(value,62);ops.push(`0.94 0.96 0.96 rg 48 ${y-18} 499 ${Math.max(30,chunks.length*14+16)} re f`);ops.push(`0.08 0.13 0.16 rg BT /F1 9 Tf 60 ${y-3} Td (${ascii(label.toUpperCase())}) Tj ET`);let yy=y-19;for(const part of chunks){ops.push(`0.08 0.13 0.16 rg BT /F1 11 Tf 60 ${yy} Td (${ascii(part)}) Tj ET`);yy-=14;}y-=Math.max(30,chunks.length*14+16)+7;}
+  const stream=ops.join('\n');
+  const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`];
+  let pdf='%PDF-1.4\n',offs=[0];objs.forEach((o,i)=>{offs.push(pdf.length);pdf+=`${i+1} 0 obj\n${o}\nendobj\n`;});const xref=pdf.length;pdf+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`;for(let i=1;i<offs.length;i++)pdf+=`${String(offs[i]).padStart(10,'0')} 00000 n \n`;pdf+=`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return new Blob([pdf],{type:'application/pdf'});
+}
+async function shareCarPdf(id){
+  const d=S.cars.find(x=>x.id===id);if(!d)return;
+  const blob=carPdfBlob(d);const file=new File([blob],`${L.slugify(carLabel(d))||'vehicle'}-details.pdf`,{type:'application/pdf'});
+  if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:`${carLabel(d)} - Diamond Car Zone`,text:'Vehicle details'});return;}catch(err){if(err.name==='AbortError')return;}}
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
+  window.open('https://wa.me/?text='+encodeURIComponent(`Vehicle details PDF (${file.name}) download ho gayi hai. Is PDF ko WhatsApp mein attach kar dein.`),'_blank','noopener');
+  toast('PDF download ho gayi. WhatsApp mein attach kar dein.');
+}
 
 Object.assign(ACTIONS, {
 'car-add'() { carModal(); },
 'car-edit'(el) { carModal(el.dataset.id); },
 'car-view'(el) { carView(el.dataset.id); },
+'car-share-pdf'(el) { return shareCarPdf(el.dataset.id); },
 'car-add-exp'() { $('#exp-rows').insertAdjacentHTML('beforeend', carExpRow()); },
 'car-add-share'() { $('#share-rows').insertAdjacentHTML('beforeend', carShareRow()); },
 'row-del'(el) { el.closest('.xrow').remove(); updateCarPreview(); },
@@ -3032,14 +3194,7 @@ async 'cpay-mode'(el) {
     const text = partnerStatement(el.dataset.name);
     modal(`${modalHead('Partner statement')}<div class="modal-b"><div class="cred" id="cred" style="white-space:pre-wrap">${esc(text)}</div>
       <p class="hint">Copy karke seedha WhatsApp mein paste karein.</p></div>
-      <div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn" data-act="partner-stmt-print" data-name="${esc(el.dataset.name)}">Print / Save PDF</button><button class="btn primary" data-act="copy-cred">Copy</button></div>`);
-  },
-'partner-stmt-print'(el) {
-    const text = partnerStatement(el.dataset.name);
-    const w = window.open('', '_blank');
-    if (!w) return toast('Print window blocked. Browser pop-ups allow karein.', 'error');
-    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Partner Statement</title><style>body{font:16px/1.6 Arial,sans-serif;padding:28px;color:#111}pre{white-space:pre-wrap;font:inherit}@media print{button{display:none}}</style></head><body><pre>' + String(text).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}) + '</pre><button onclick="window.print()">Print / Save as PDF</button><scr'+'ipt>window.onload=function(){window.print()}<'+'/scr'+'ipt></body></html>');
-    w.document.close();
+      <div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn" data-act="print-cred">Print / PDF</button><button class="btn primary" data-act="copy-cred">Copy</button></div>`);
   },
 });
 
@@ -3162,55 +3317,54 @@ async category(form) {
 
 <script type="text/plain" id="src-page-bin">
 /* bin */
-const BIN_TABLES = { car: 'car_deals', inv: 'partner_invest_log', pay: 'partner_profit_paid', cpay: 'car_payments' };
-
-const BIN_LABEL = { car: 'Vehicle', inv: 'Investment', pay: 'Profit payment', cpay: 'Car payment' };
-
+const BIN_TABLES = { txn: 'transactions', car: 'car_deals', inv: 'partner_invest_log', pay: 'partner_profit_paid', cpay: 'car_payments' };
+const BIN_LABEL = { txn: 'Exp & Inc', loan: 'Loan', car: 'Cars', inv: 'Cars', pay: 'Cars', cpay: 'Cars' };
 function binItems() {
   const carName = (id) => { const d = [...S.cars, ...S.bin.cars].find((x) => x.id === id); return d ? carLabel(d) : 'deleted car'; };
   const items = [
-    ...S.bin.cars.map((d) => ({ kind: 'car', id: d.id, at: d.deleted_at, text: `${carLabel(d)} · ${fmtDate(d.deal_date)} · purchase ${fmt(d.purchase_amount)}` })),
-    ...S.bin.inv.map((x) => ({ kind: 'inv', id: x.id, at: x.deleted_at, text: `${x.partner_name} · ${fmt(x.amount)} · ${fmtDate(x.entry_date)}` })),
-    ...S.bin.pay.map((x) => ({ kind: 'pay', id: x.id, at: x.deleted_at, text: `${x.partner_name} · ${fmt(x.amount)} · ${fmtDate(x.pay_date)}` })),
-    ...S.bin.cpay.map((x) => ({ kind: 'cpay', id: x.id, at: x.deleted_at, text: `${carName(x.car_id)} · ${x.kind === 'purchase' ? 'khareed' : 'sale'} payment · ${fmt(x.amount)} · ${fmtDate(x.pay_date)}` })),
+    ...S.bin.txns.map((t) => { const c = S.cats.find((x) => x.id === t.category_id); const loan = c && L.LOAN_KINDS.includes(c.kind); return { kind: 'txn', type: loan ? 'Loan' : 'Exp & Inc', id: t.id, at: t.deleted_at, text: `${t.description || (c ? c.name : 'Entry')} · ${fmtDate(t.txn_date)} · ${fmtc(t.credit || t.debit)}` }; }),
+    ...S.bin.cars.map((d) => ({ kind: 'car', type: 'Cars', id: d.id, at: d.deleted_at, text: `${carLabel(d)} · ${fmtDate(d.deal_date)} · purchase ${fmt(d.purchase_amount)}` })),
+    ...S.bin.inv.map((x) => ({ kind: 'inv', type: 'Cars', id: x.id, at: x.deleted_at, text: `${x.partner_name} · ${fmt(x.amount)} · ${fmtDate(x.entry_date)}` })),
+    ...S.bin.pay.map((x) => ({ kind: 'pay', type: 'Cars', id: x.id, at: x.deleted_at, text: `${x.partner_name} · ${fmt(x.amount)} · ${fmtDate(x.pay_date)}` })),
+    ...S.bin.cpay.map((x) => ({ kind: 'cpay', type: 'Cars', id: x.id, at: x.deleted_at, text: `${carName(x.car_id)} · ${x.kind === 'purchase' ? 'purchase' : 'sale'} payment · ${fmt(x.amount)} · ${fmtDate(x.pay_date)}` })),
   ];
   return items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
-
-function binPage() {
-  const items = binItems();
-  const rows = items.map((i) => `<tr><td><span class="badge">${BIN_LABEL[i.kind]}</span></td><td>${esc(i.text)}</td><td class="muted" style="white-space:nowrap">${fmtDate(String(i.at).slice(0, 10))}</td>
-    <td class="act"><button class="btn sm" data-act="bin-restore" data-kind="${i.kind}" data-id="${i.id}">Restore</button> <button class="btn sm icon danger" data-act="bin-purge" data-kind="${i.kind}" data-id="${i.id}" aria-label="Delete forever">${ico('trash')}</button></td></tr>`).join('');
-  return `
-  <p class="lead">Diamond Car Zone mein jo cheez delete hoti hai wo pehle yahan aati hai. “Restore” se wapas aa jati hai, aur “Delete forever” se hamesha ke liye mit jati hai.</p>
-  <section class="card">${items.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Type</th><th>Details</th><th>Deleted on</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : emptyBox('Recycle bin is empty', 'Deleted vehicles, investments and payments will show up here.')}</section>`;
+function binFilteredItems() {
+  const f = S.ui.f.bin || {}, q = String(f.q || '').trim().toLowerCase(), type = f.type || 'All';
+  return binItems().filter((i) => (type === 'All' || i.type === type) && (!q || `${i.text} ${i.type}`.toLowerCase().includes(q)));
 }
-
+function deletedAgo(at) {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 86400000));
+  return `Deleted ${days} ${days === 1 ? 'Day' : 'Days'} Ago`;
+}
+function binMarkup() {
+  const items = binFilteredItems();
+  const auto = store.get('hk-bin-auto-30') !== '0';
+  const rows = items.map((i) => `<tr><td><span class="badge">${esc(i.type)}</span></td><td>${esc(i.text)}<div class="muted" style="font-size:12px;margin-top:4px">${deletedAgo(i.at)}</div></td><td class="muted" style="white-space:nowrap">${fmtDate(String(i.at).slice(0, 10))}</td><td class="act"><button class="btn sm" data-act="bin-restore" data-kind="${i.kind}" data-id="${i.id}">Restore</button> <button class="btn sm icon danger" data-act="bin-purge" data-kind="${i.kind}" data-id="${i.id}" aria-label="Delete forever">${ico('trash')}</button></td></tr>`).join('');
+  return `<p class="lead">Deleted items yahan milengi. Restore se wapas la sakte hain.</p>
+  <section class="card"><div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px"><input class="input" type="search" data-f="bin.q" placeholder="Search Deleted Items" value="${esc((S.ui.f.bin || {}).q || '')}" style="flex:1;min-width:190px"><select class="input" data-f="bin.type" style="width:auto;min-width:145px"><option value="All" ${((S.ui.f.bin || {}).type || 'All') === 'All' ? 'selected' : ''}>All Types</option><option value="Exp & Inc" ${(S.ui.f.bin || {}).type === 'Exp & Inc' ? 'selected' : ''}>Exp & Inc</option><option value="Loan" ${(S.ui.f.bin || {}).type === 'Loan' ? 'selected' : ''}>Loan</option><option value="Cars" ${(S.ui.f.bin || {}).type === 'Cars' ? 'selected' : ''}>Cars</option></select><button class="btn danger" data-act="bin-empty">Empty Bin</button></div>
+  <label class="hint" style="display:flex;gap:8px;align-items:center;margin:0 0 14px"><input type="checkbox" data-bin-auto ${auto ? 'checked' : ''}> Auto Delete After 30 Days</label>
+  ${items.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Type</th><th>Details</th><th>Deleted on</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : emptyBox('No deleted items found', 'Try another search or filter.')}</section>`;
+}
+function binPage() { return registerResults('bin', binMarkup); }
+document.addEventListener('change', (e) => { if (e.target.matches('[data-bin-auto]')) { store.set('hk-bin-auto-30', e.target.checked ? '1' : '0'); if (e.target.checked) purgeExpiredBin().then(() => renderApp()); } });
+async function purgeExpiredBin() {
+  if (!navigator.onLine || store.get('hk-bin-auto-30') === '0') return;
+  const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
+  for (const table of Object.values(BIN_TABLES)) { const { error } = await sb.from(table).delete().not('deleted_at', 'is', null).lt('deleted_at', cutoff); if (error) { toast(error.message, 'error'); return; } }
+  S.bin.txns = S.bin.txns.filter((x) => x.deleted_at >= cutoff);
+  for (const key of ['cars','inv','pay','cpay']) S.bin[key] = S.bin[key].filter((x) => x.deleted_at >= cutoff);
+}
 Object.assign(ACTIONS, {
 async 'bin-restore'(el) {
-    const table = BIN_TABLES[el.dataset.kind];
-    const { error } = await sb.from(table).update({ deleted_at: null }).eq('id', el.dataset.id);
-    if (error) return toast(error.message, 'error');
-    const item = binItems().find((i) => i.kind === el.dataset.kind && i.id === el.dataset.id);
-    logAct('restore', BIN_LABEL[el.dataset.kind], item ? item.text : '');
-    await loadBiz();
-    renderApp();
-    toast('Restored');
-  },
-'bin-purge'(el) {
-    const item = binItems().find((i) => i.kind === el.dataset.kind && i.id === el.dataset.id);
-    confirmModal('Delete forever?', `${esc(item ? item.text : '')}<br><span class="muted">This cannot be undone.</span>`, 'confirm-bin-purge', `data-kind="${el.dataset.kind}" data-id="${el.dataset.id}"`);
-  },
-async 'confirm-bin-purge'(el) {
-    const item = binItems().find((i) => i.kind === el.dataset.kind && i.id === el.dataset.id);
-    const { error } = await sb.from(BIN_TABLES[el.dataset.kind]).delete().eq('id', el.dataset.id);
-    if (error) return toast(error.message, 'error');
-    logAct('purge', BIN_LABEL[el.dataset.kind], item ? item.text : '');
-    await loadBiz();
-    closeModal();
-    renderApp();
-    toast('Deleted forever');
-  },
+  const table = BIN_TABLES[el.dataset.kind]; const { error } = await sb.from(table).update({ deleted_at: null }).eq('id', el.dataset.id);
+  if (error) return toast(error.message, 'error'); await loadAll(); renderApp(); toast('Restored');
+},
+'bin-purge'(el) { const item = binItems().find((i) => i.kind === el.dataset.kind && i.id === el.dataset.id); confirmModal('Delete forever?', `${esc(item ? item.text : '')}<br><span class="muted">This cannot be undone.</span>`, 'confirm-bin-purge', `data-kind="${el.dataset.kind}" data-id="${el.dataset.id}"`); },
+async 'confirm-bin-purge'(el) { const { error } = await sb.from(BIN_TABLES[el.dataset.kind]).delete().eq('id', el.dataset.id); if (error) return toast(error.message, 'error'); await loadAll(); closeModal(); renderApp(); toast('Deleted forever'); },
+'bin-empty'() { if (!binItems().length) return toast('Recycle bin is already empty'); confirmModal('Empty Bin?', 'All deleted items will be permanently removed. This cannot be undone.', 'confirm-bin-empty'); },
+async 'confirm-bin-empty'() { for (const table of Object.values(BIN_TABLES)) { const { error } = await sb.from(table).delete().not('deleted_at', 'is', null); if (error) return toast(error.message, 'error'); } await loadAll(); closeModal(); renderApp(); toast('Recycle bin emptied'); },
 });
 </script>
 
@@ -3414,6 +3568,14 @@ async 'confirm-adm-del'(el) {
 async 'copy-cred'() {
     try { await navigator.clipboard.writeText($('#cred').textContent); toast('Copied'); } catch { toast('Select the text and copy it manually', 'error'); }
   },
+'print-cred'() {
+    const content = $('#cred');
+    if (!content) return;
+    const w = window.open('', '_blank');
+    if (!w) return toast('Pop-up allow karein, phir dobara try karein.', 'error');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Partner Statement</title><style>body{font:15px/1.6 Arial,sans-serif;padding:28px;white-space:pre-wrap}</style></head><body>' + esc(content.textContent) + '</body></html>');
+    w.document.close(); w.focus(); w.print();
+  },
 });
 
 Object.assign(FORMS, {
@@ -3512,7 +3674,8 @@ async function dmLoad() {
 async function dmSync() {
   const [c, t] = await Promise.all([sb.from('categories').select('*').order('sort').order('name'), fetchAllTxns()]);
   if (!c.error) S.cats = c.data || [];
-  S.txns = t;
+  S.txns = t.filter((x) => !x.deleted_at);
+  S.bin.txns = t.filter((x) => !!x.deleted_at);
   enrich();
   await loadBiz();
   await dmLoad();
@@ -3822,7 +3985,6 @@ function buildBackup() {
     partner_invest_log: [...S.invHist, ...S.bin.inv],
     partner_profit_paid: [...S.payments, ...S.bin.pay],
     partner_investments_old: S.invest,
-    offline_pending_transactions: window.HKOffline ? window.HKOffline.exportQueue(S.user.id) : [],
   };
 }
 
@@ -3836,6 +3998,11 @@ function settingsPage() {
   const p = S.profile;
   return `
   <div class="grid g2">
+    <section class="card"><div class="card-h"><h2>Sync status</h2></div><div class="card-b">
+      <p class="muted" style="margin-top:0">Last successful online refresh / sync</p>
+      <b>${esc(store.get('hk-last-sync-' + S.user.id) ? new Date(store.get('hk-last-sync-' + S.user.id)).toLocaleString() : 'Abhi tak sync record nahi')}</b>
+      <p class="hint">Pending offline entries: ${(() => { try { return JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]').length; } catch { return 0; } })()}</p>
+    </div></section>
     <section class="card"><div class="card-h"><h2>Profile</h2></div><div class="card-b">
       <form data-form="profile" novalidate>
         <div id="pf-msg"></div>
@@ -3864,11 +4031,6 @@ function settingsPage() {
       <p class="muted" style="margin-top:0">Poora data (Exp &amp; Inc, loan, cars, gari ki payments, investment, profit payments aur Recycle bin) ek file mein download hota hai. Isay sambhal kar rakhein.</p>
       <button class="btn primary" data-act="backup">${ico('download')} Backup download</button>
     </div></section>` : ''}
-    <section class="card"><div class="card-h"><h2>Offline &amp; Sync</h2></div><div class="card-b">
-      <p style="margin-top:0"><b>Pending entries:</b> <span id="hk-pending-count">${window.HKOffline ? window.HKOffline.pendingCount(S.user.id) : 0}</span></p>
-      <p class="muted">Last successful sync: <b>${window.HKOffline ? esc(window.HKOffline.lastSync(S.user.id) || 'Not synced yet') : 'Not available'}</b></p>
-      <button class="btn" data-act="hk-sync-now" ${navigator.onLine ? '' : 'disabled'}>Sync now</button>
-    </div></section>
     ${feat('xlsx') ? `<section class="card"><div class="card-h"><h2>Your data</h2></div><div class="card-b">
       <p class="muted" style="margin-top:0">Download everything as one Excel workbook with Summary, Exp &amp; Inc, Receivable, Returnable and Diamond Car Zone sheets.</p>
       ${feat('xlsx') ? `<button class="btn" data-act="export-all">${ico('download')} Download full report (Excel)</button>` : ''}
@@ -3877,14 +4039,6 @@ function settingsPage() {
 }
 
 Object.assign(ACTIONS, {
-async 'hk-sync-now'() {
-    if (!window.HKOffline) return toast('Offline sync is unavailable.', 'error');
-    if (!navigator.onLine) return toast('Internet connection nahi hai.', 'error');
-    const result = await window.HKOffline.sync(S.user.id);
-    if (result.error) toast(result.error, 'error');
-    else toast(result.synced ? `${result.synced} pending entries synced` : 'Everything is up to date');
-    if (result.synced) await loadAll(); else renderApp();
-  },
 backup() {
     const blob = new Blob([JSON.stringify(buildBackup(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -3941,87 +4095,6 @@ async password(form) {
   function idbPut(k, v) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(v, k); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }); }
   function hkCacheClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () {}); }
 
-  /* Local-first transaction queue. Each new row receives a stable UUID so a
-     retry after a lost response cannot create a second copy. */
-  var HK_QUEUE_KEY = 'hk-offline-transaction-queue-v1';
-  function hkQueueRead() { try { var q = JSON.parse(localStorage.getItem(HK_QUEUE_KEY) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
-  function hkQueueWrite(q) { localStorage.setItem(HK_QUEUE_KEY, JSON.stringify(q)); }
-  function hkAuth() {
-    try { var ref = new URL(SUPABASE_URL).hostname.split('.')[0]; var raw = JSON.parse(localStorage.getItem('sb-' + ref + '-auth-token') || 'null'); return raw && (raw.access_token || (raw.currentSession && raw.currentSession.access_token)); } catch (e) { return null; }
-  }
-  function hkUuid() { return (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) { var r = Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); }); }
-  function hkPending(uid) { return hkQueueRead().filter(function(x) { return x.uid === uid; }).length; }
-  function hkLastSync(uid) { try { var v = localStorage.getItem('hk-last-sync-' + uid); return v ? new Date(Number(v)).toLocaleString() : ''; } catch (e) { return ''; } }
-  function hkMarkSync(uid) { if (uid) localStorage.setItem('hk-last-sync-' + uid, String(Date.now())); }
-  async function hkEnqueue(arg) {
-    var q = hkQueueRead(), uid = arg.userId, id = arg.id, payload = arg.payload;
-    if (!uid) throw new Error('Login session missing.');
-    if (id && String(id).indexOf('offline:') === 0) {
-      var localId = String(id).slice(8), old = q.find(function(x) { return x.uid === uid && x.qid === localId; });
-      if (old) old.payload = payload;
-      else q.push({ qid: localId, uid: uid, table: arg.table || 'transactions', op: 'insert', payload: payload, created: Date.now() });
-      hkQueueWrite(q); return Object.assign({ id: 'offline:' + localId, created_at: new Date().toISOString() }, payload);
-    }
-    if (id) {
-      var existing = q.find(function(x) { return x.uid === uid && (x.table || 'transactions') === (arg.table || 'transactions') && x.op === 'update' && x.id === id; });
-      if (existing) existing.payload = payload;
-      else q.push({ qid: hkUuid(), uid: uid, table: arg.table || 'transactions', op: 'update', id: id, payload: payload, created: Date.now() });
-      hkQueueWrite(q); return Object.assign({ id: id, created_at: new Date().toISOString() }, payload);
-    }
-    var qid = hkUuid();
-    q.push({ qid: qid, uid: uid, table: arg.table || 'transactions', op: 'insert', payload: payload, created: Date.now() });
-    hkQueueWrite(q);
-    return Object.assign({ id: 'offline:' + qid, created_at: new Date().toISOString() }, payload);
-  }
-  async function hkSync(uid) {
-    if (!navigator.onLine) return { synced: 0, error: 'Internet connection nahi hai.' };
-    var token = hkAuth(); if (!token) return { synced: 0, error: 'Login session available nahi. Online login karein.' };
-    var q = hkQueueRead(), mine = q.filter(function(x) { return x.uid === uid; }), synced = 0;
-    for (var item of mine) {
-      var headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Prefer: 'return=representation' };
-      var table = item.table || 'transactions';
-      var url = SUPABASE_URL + '/rest/v1/' + encodeURIComponent(table);
-      try {
-        if (item.op === 'insert') {
-          if (table === 'transactions') {
-            var already = await fetch(url + '?select=id&id=eq.' + encodeURIComponent(item.qid), { headers: headers });
-            if (already.ok && (await already.json()).length) { q = q.filter(function(x) { return x.qid !== item.qid; }); hkQueueWrite(q); synced++; continue; }
-          }
-          // Detect a matching row before replay. User explicitly confirms if one exists.
-          if (table === 'transactions') {
-            var du = new URL(url); du.searchParams.set('select', 'id');
-            du.searchParams.set('txn_date', 'eq.' + item.payload.txn_date);
-            du.searchParams.set('category_id', 'eq.' + item.payload.category_id);
-            du.searchParams.set('credit', 'eq.' + item.payload.credit);
-            du.searchParams.set('debit', 'eq.' + item.payload.debit);
-            if (item.payload.party) du.searchParams.set('party', 'eq.' + item.payload.party); else du.searchParams.set('party', 'is.null');
-            du.searchParams.set('limit', '1');
-            var dr = await fetch(du.toString(), { headers: headers });
-            if (dr.ok) {
-              var matches = await dr.json();
-              if (matches.length && !window.confirm('Online par milti-julti entry mojood hai. Kya phir bhi offline wali entry sync karni hai?')) continue;
-            }
-          }
-          // Stable client id makes repeated POST attempts idempotent.
-          var body = Object.assign({ id: item.qid }, item.payload);
-          var r = await fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body) });
-          if (!r.ok && r.status !== 409) throw new Error((await r.text()) || 'Sync failed');
-          if (r.status === 409) {
-            var chk = await fetch(url + '?select=id&id=eq.' + encodeURIComponent(item.qid), { headers: headers });
-            if (!chk.ok || !(await chk.json()).length) throw new Error('Duplicate conflict; please review this entry online.');
-          }
-        } else {
-          var u = await fetch(url + '?id=eq.' + encodeURIComponent(item.id), { method: 'PATCH', headers: headers, body: JSON.stringify(item.payload) });
-          if (!u.ok) throw new Error((await u.text()) || 'Update sync failed');
-        }
-        q = q.filter(function(x) { return x.qid !== item.qid; }); hkQueueWrite(q); synced++;
-      } catch (e) { return { synced: synced, error: 'Sync ruk gaya: ' + (e.message || e) }; }
-    }
-    if (synced) hkMarkSync(uid);
-    return { synced: synced, pending: hkPending(uid) };
-  }
-  window.HKOffline = { enqueue: hkEnqueue, sync: hkSync, pendingCount: hkPending, lastSync: hkLastSync, markSync: hkMarkSync, exportQueue: function(uid) { return hkQueueRead().filter(function(x) { return x.uid === uid; }); } };
-
   var bar = null, offlineShown = false, oldest = 0;
   function barEl() {
     if (bar) return bar;
@@ -4030,28 +4103,33 @@ async password(form) {
     document.body.appendChild(bar); return bar;
   }
   function showOffline(ts) {
-    if (ts && ts > oldest) oldest = ts;
+    if (ts && (!oldest || ts < oldest)) oldest = ts;
     var t = oldest ? new Date(oldest).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     var b = barEl(); offlineShown = true; b.onclick = null;
-    b.textContent = 'Aap OFFLINE hain — Aakhri Update: ' + (t || 'available cached data') + '. Nayi entries local save hongi aur internet aane par sync hongi.';
+    b.textContent = 'Aap OFFLINE hain - Aakhri Update: ' + (t || 'maloom nahi') + '. Nayi entries local save hongi.';
     b.style.display = 'block';
   }
   function hideBar() { if (bar) bar.style.display = 'none'; offlineShown = false; oldest = 0; }
-  function networkBar() {
-    var b = barEl();
-    if (!navigator.onLine) { var ss = hkStoredSession(); var pc = ss && ss.user ? hkPending(ss.user.id) : 0; b.textContent = 'Aap OFFLINE hain — Aakhri Update: ' + (oldest ? new Date(oldest).toLocaleString() : 'cached data') + ' · Pending entries: ' + pc + ' · Internet aate hi sync hongi.'; b.style.background = '#7a2e0e'; b.style.display = 'block'; offlineShown = true; return; }
-    b.style.background = '#0b6b5f'; b.textContent = 'Internet connected — data update aur pending sync ho raha hai…'; b.style.display = 'block';
-  }
-  window.addEventListener('offline', networkBar);
-  window.addEventListener('online', async function () {
-    networkBar();
-    var sess = hkStoredSession(); var uid = sess && sess.user && sess.user.id;
-    if (uid) { var r = await hkSync(uid); if (r.error) { var b = barEl(); b.textContent = 'Internet connected — ' + r.error; } }
-    // Refresh the app automatically after connectivity returns; this also
-    // replaces optimistic offline rows with authoritative server rows.
-    setTimeout(function () { location.reload(); }, 350);
+  function pendingCount() { try { var ref = new URL(SUPABASE_URL).hostname.split('.')[0]; var raw = localStorage.getItem('sb-' + ref + '-auth-token'); var sess = raw && JSON.parse(raw); var uid = sess && sess.user && sess.user.id; return uid ? JSON.parse(localStorage.getItem('hk-pending-txns-' + uid) || '[]').length : 0; } catch (e) { return 0; } }
+  window.addEventListener('offline', function () {
+    var last = '';
+    try {
+      var ref = new URL(SUPABASE_URL).hostname.split('.')[0];
+      var raw = localStorage.getItem('sb-' + ref + '-auth-token');
+      var sess = raw && JSON.parse(raw);
+      var uid = sess && sess.user && sess.user.id;
+      var stamp = uid && localStorage.getItem('hk-last-sync-' + uid);
+      if (stamp) last = new Date(stamp).toLocaleString();
+    } catch (e) { /* ignore */ }
+    showOffline(Date.now());
+    var b = barEl(); b.textContent = 'Aap OFFLINE hain - Aakhri successful sync: ' + (last || 'maloom nahi') + '. ' + pendingCount() + ' entries sync hona baqi hain.';
   });
-  window.addEventListener('load', function () { if (!navigator.onLine) networkBar(); });
+  window.addEventListener('online', function () {
+    var b = barEl(); b.textContent = 'Internet wapis aa gaya. ' + pendingCount() + ' entries sync ho rahi hain...'; b.style.background = '#0b6b5f'; b.onclick = null;
+    // Re-enter loadAll so the authenticated user's pending queue is uploaded.
+    // Reload also re-establishes the Supabase session if the connection dropped mid-request.
+    setTimeout(function () { if (navigator.onLine) location.reload(); }, 900);
+  });
 
   var offlineErr = function () { return new Response(JSON.stringify({ message: 'Internet nahi hai: offline mode mein save ya badlav nahi ho sakta.' }), { status: 503, headers: { 'Content-Type': 'application/json' } }); };
 
