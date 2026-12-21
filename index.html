@@ -994,7 +994,7 @@ const isAdmin = () => S.profile && S.profile.role === 'admin' && S.profile.appro
 
 const isViewer = () => !!S.profile && S.profile.access === 'cars_view';
 
-const canEdit = () => !isViewer();
+const canEdit = () => !isViewer() && can('edit');
 
 const PERM_KEYS = ['add', 'edit', 'delete', 'export'];
 
@@ -1330,6 +1330,7 @@ function renderApp() {
   let body;
   try { body = (views[S.route] || partnerView)(); if (S.route === 'site') body = partnerSettingsHTML() + body; } catch (err) { console.error(err); body = codeErrBox(S.route, err); }
   $('#app').innerHTML = shell(body);
+  document.querySelectorAll('#app [data-act]').forEach((el) => { if (blockedPerm(el.dataset.act)) el.hidden = true; });
   window.hkApplyPrefs?.();
   drawCharts();
   if (S.route === 'admin' && S.admin.users === null && !S.admin.loading) loadAdmin();
