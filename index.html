@@ -3343,16 +3343,17 @@ async payment(form) { return saveEntry(form, 'pay'); },
 });
 </script>
 
-<script type="text/plain" id="src-page-categories">function catMonthRows(catId,months=6){
- const now=new Date(),out=[];
+<script type="text/plain" id="src-page-categories">function catTreeIds(id){const ids=new Set([id]);let changed=true;while(changed){changed=false;for(const c of S.cats){if(c.parent_id&&ids.has(c.parent_id)&&!ids.has(c.id)){ids.add(c.id);changed=true;}}}return ids;}
+function catMonthRows(catId,months=6){
+ const now=new Date(),out=[],ids=catTreeIds(catId);
  for(let i=months-1;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1),ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
- const rows=S.rows.filter(r=>r.category_id===catId&&String(r.txn_date).slice(0,7)===ym);
+ const rows=S.rows.filter(r=>ids.has(r.category_id)&&String(r.txn_date).slice(0,7)===ym);
  out.push({ym,label:d.toLocaleDateString('en',{month:'short'}),total:rows.reduce((n,r)=>n+num(r.debit)+num(r.credit),0),debit:rows.reduce((n,r)=>n+num(r.debit),0),credit:rows.reduce((n,r)=>n+num(r.credit),0)});
  }return out;
 }
 
 function catMonthStats(catId){
- const ym=L.currentYM(),rows=S.rows.filter(r=>r.category_id===catId&&String(r.txn_date).slice(0,7)===ym);
+ const ym=L.currentYM(),ids=catTreeIds(catId),rows=S.rows.filter(r=>ids.has(r.category_id)&&String(r.txn_date).slice(0,7)===ym);
  return{total:rows.reduce((n,r)=>n+num(r.debit)+num(r.credit),0),debit:rows.reduce((n,r)=>n+num(r.debit),0),credit:rows.reduce((n,r)=>n+num(r.credit),0),count:rows.length};
 }
 
