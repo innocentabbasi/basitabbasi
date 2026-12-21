@@ -4510,8 +4510,10 @@ function settingsPage() {
     ${section('Sync Status', `
       <p class="muted" style="margin-top:0">Last successful online refresh / sync</p>
       <b>${esc(store.get('hk-last-sync-' + S.user.id) ? new Date(store.get('hk-last-sync-' + S.user.id)).toLocaleString() : 'Abhi tak sync record nahi')}</b>
-      <p class="hint">Pending offline entries: ${(() => { try { return JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]').length; } catch { return 0; } })()}</p>
-    `, 'sync status offline pending entries')}
+      <p class="hint">Pending offline entries (Exp & Inc + Loans): ${(() => { try { return JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]').length; } catch { return 0; } })()}</p>
+      <button class="btn primary" data-act="sync-now" ${navigator.onLine ? '' : 'disabled'}>${ico('refresh-cw')} Sync Now</button>
+      <p class="hint">Internet on ho to is button se pending entries manually sync aur latest data refresh kar sakte hain.</p>
+    `, 'sync status offline pending entries sync now')}
     ${feat('backup') ? section('Backup', `
       <p class="muted">Download a restorable backup file of your data.</p>
       <button class="btn" data-act="backup">${ico('download')} Backup download (JSON)</button>
@@ -4585,6 +4587,14 @@ Object.assign(FORMS, {
   },
 });
 Object.assign(ACTIONS, {
+  async 'sync-now'() {
+    if (!navigator.onLine) throw new Error('Sync Now ke liye internet connection zaroori hai.');
+    const result = await hkSyncPendingTxns({ refresh: true });
+    await loadAll();
+    if (result.conflict) toast('Kuch offline edits mein conflict hai. Dono versions dekh kar faisla karein.', 'error');
+    else if (result.pending) toast(result.pending + ' entries abhi sync hona baqi hain. Internet check karke dobara try karein.', 'error');
+    else toast(result.synced ? result.synced + ' offline entries synced. Latest data refresh ho gaya.' : 'Latest data refresh ho gaya. Koi pending entry nahi.');
+  },
   'hk-pin-config'() {
     if (S.profile?.prefs?.pin_enabled) {
       modal(`<div>${modalHead('App Lock / PIN')}<div class="modal-b"><p>App Lock is ON.</p><button class="btn primary" data-act="hk-pin-set-new">Change PIN</button> <button class="btn danger" data-act="hk-pin-off">Turn Off</button></div><div class="modal-f"><button class="btn" data-act="close-modal">Close</button></div></div>`);
