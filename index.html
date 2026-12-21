@@ -4184,6 +4184,9 @@ function sitePage() {
     <span class="hint">Oopar bar ka 👁 button sab amounts ✱✱✱ kar deta hai (sirf is device par).</span>`)}
   ${sec('Settings history &amp; file', `<div class="page-actions" style="margin:0 0 10px"><button type="button" class="btn" data-act="site-export">Export settings (file)</button><button type="button" class="btn" data-act="site-import">Import settings (file)</button><input type="file" id="cfg-file" accept="application/json,.json" hidden></div>
     ${(S.siteHist || []).length ? `<div class="field"><label>Purane versions</label><select class="input" id="hist-sel">${S.siteHist.map((h, i) => `<option value="${i}">${esc(new Date(h.at).toLocaleString())} – ${esc(h.by || '')}</option>`).join('')}</select></div><button type="button" class="btn" data-act="hist-restore">Load this version</button> <span class="hint">Load karne ke baad Save dabayein.</span>` : '<span class="hint">Abhi koi purana version nahi. Har Save par purani setting yahan jama hoti hai (aakhri 10).</span>'}`)}
+  ${sec('All Code', `<p class="hint" style="margin-top:0">Complete single-file source (HTML + CSS + JavaScript). Copy, paste, download or save a draft here. Saving a draft does not publish it to the live website; live code still needs a deployment.</p>
+    <textarea class="input" id="all-code" spellcheck="false" style="min-height:260px;font:11px/1.4 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto">${esc('<!doctype html>\\n' + document.documentElement.outerHTML)}</textarea>
+    <div class="page-actions" style="margin-top:10px"><button type="button" class="btn" data-act="all-code-copy">Copy All Code</button><button type="button" class="btn" data-act="all-code-download">Download index.html</button><button type="button" class="btn primary" data-act="all-code-save">Save Draft</button><button type="button" class="btn" data-act="all-code-load">Load Draft</button></div>`)}
   ${sec('Custom CSS (advanced)', `<textarea class="input" name="css" rows="8" spellcheck="false" placeholder=".card { border-width: 2px; }" style="font-family:ui-monospace,Menlo,Consolas,monospace">${esc(c.css)}</textarea><span class="hint">Ye CSS sab users ko dikhti hai. Koi password ya secret yahan na likhein. Agar site kharab ho jaye to address ke aakhir mein <b>?safe=1</b> laga kar kholein.</span>`)}
   <div class="page-actions"><button class="btn primary" type="submit">Save settings</button><button type="button" class="btn" data-act="site-cancel">Undo preview</button><span class="spacer"></span><button type="button" class="btn danger" data-act="site-reset">Reset to default</button></div>
   </form>`;
@@ -4280,6 +4283,29 @@ document.addEventListener('change', (e) => {
 });
 
 Object.assign(ACTIONS, {
+'all-code-copy'() {
+    const el = $('#all-code'); if (!el) return;
+    navigator.clipboard.writeText(el.value).then(() => toast('All Code copied.')).catch(() => { el.select(); toast('Code selected. Copy it manually.'); });
+  },
+'all-code-download'() {
+    const el = $('#all-code'); if (!el) return;
+    download('index.html', new Blob([el.value], { type: 'text/html;charset=utf-8' }));
+  },
+async 'all-code-save'() {
+    if (!isAdmin()) throw new Error('Admin access only.');
+    const code = $('#all-code')?.value || '';
+    if (!code.trim() || !code.includes('src-core') || !code.includes('src-manifest')) throw new Error('This does not look like a complete Hisab Kitab index.html file.');
+    const { error } = await sb.from('app_settings').upsert({ key: 'all_code_draft', value: { code, saved_at: new Date().toISOString(), saved_by: S.profile?.full_name || '' } });
+    if (error) throw error;
+    toast('All Code draft database mein save ho gaya. Live website abhi change nahi hui.');
+  },
+async 'all-code-load'() {
+    const { data, error } = await sb.from('app_settings').select('value').eq('key', 'all_code_draft').maybeSingle();
+    if (error) throw error;
+    if (!data?.value?.code) return toast('Koi saved All Code draft nahi mila.');
+    const el = $('#all-code'); if (el) el.value = data.value.code;
+    toast('Saved draft load ho gaya. Live website change nahi hui.');
+  },
 'site-cancel'() { applyCfg(CFG); renderApp(); },
 'site-reset'() {
     modal(`${modalHead('Reset to default design?')}<div class="modal-b"><p style="margin:0">Naam, colors, menu aur CSS sab original par wapis chale jayenge (sab users ke liye). Aap ka data nahi chhuta jata.</p></div>
