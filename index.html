@@ -865,6 +865,7 @@ const S = {
   carPay: [], // payments of cars (purchase / sale installments)
   bin: { txns: [], cars: [], inv: [], pay: [], cpay: [] }, // recycle bin
   activity: null,
+  recentActivity: [],
   activityErr: '',
   activityLoading: false,
   invErr: '',
@@ -1174,12 +1175,14 @@ async function loadAll() {
     } catch { /* ignore malformed local queue */ }
     enrich();
     await loadBiz();
+    const recentResult = await sb.from('activity_log').select('*').order('created_at', { ascending: false }).limit(5);
+    S.recentActivity = recentResult.error ? [] : (recentResult.data || []);
     if (store.get('hk-bin-auto-30') !== '0') await purgeExpiredBin();
     try {
       localStorage.setItem('hk-offline-snapshot-' + S.user.id, JSON.stringify({
         saved_at: new Date().toISOString(), profile: S.profile, cats: S.cats, txns: S.txns,
         bin: S.bin, cars: S.cars, invest: S.invest, invHist: S.invHist,
-        payments: S.payments, carPay: S.carPay
+        payments: S.payments, carPay: S.carPay, recentActivity: S.recentActivity
       }));
     } catch (snapshotErr) { console.warn('Offline snapshot could not be saved', snapshotErr); }
     if (navigator.onLine && !JSON.parse(localStorage.getItem(queueKey) || '[]').length) store.set('hk-last-sync-' + S.user.id, new Date().toISOString());
@@ -1202,7 +1205,7 @@ async function loadAll() {
       S.txns = Array.isArray(snap.txns) ? snap.txns : [];
       S.bin = snap.bin || { txns: [], cars: [], inv: [], pay: [], cpay: [] };
       S.cars = snap.cars || []; S.invest = snap.invest || [];
-      S.invHist = snap.invHist || []; S.payments = snap.payments || []; S.carPay = snap.carPay || [];
+      S.invHist = snap.invHist || []; S.payments = snap.payments || []; S.carPay = snap.carPay || []; S.recentActivity = Array.isArray(snap.recentActivity) ? snap.recentActivity : [];
       try {
         const pending = JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]');
         for (const item of pending) {
@@ -1500,7 +1503,13 @@ function installSteps() {
 }
 
 function logAct(action, entity, summary) {
-  sb.from('activity_log').insert({ actor_name: S.profile?.full_name || S.user?.email || '', action, entity, summary }).then(() => {}, () => {});
+  if (!S.user) return;
+  sb.from('activity_log').insert({ actor_name: S.profile?.full_name || S.user?.email || '', action, entity, summary })
+    .select('*').single().then(({ data, error }) => {
+      if (error || !data) return;
+      S.recentActivity = [data, ...(S.recentActivity || []).filter(x => x.id !== data.id)].slice(0, 5);
+      if (S.route === 'summary') { const y = window.scrollY; renderApp(); window.scrollTo(0, y); }
+    }).catch(() => {});
 }
 
 const carLabel = (d) => `${d.vehicle_name}${d.vehicle_number ? ` (${d.vehicle_number})` : ''}`;
@@ -2193,10 +2202,10 @@ function summaryPage() {
   const todayBalance = todayIncome - todayExpense;
   const dash = CFG.dashboard || {};
   const dashLabel = (key, fallback) => esc((dash.labels || {})[key] || fallback);
-  const recent = [...S.rows].sort((a, b) => String(b.created_at || b.txn_date || '').localeCompare(String(a.created_at || a.txn_date || ''))).slice(0, 5);
+  const recent = (S.recentActivity || []).slice(0, 5);
   const stockCount = (S.cars || []).filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length;
   const pendingLoanTotal = num(rec.total) + num(ret.total);
-  const recentHTML = recent.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Activity</th><th class="num">Amount</th></tr></thead><tbody>${recent.map(x => `<tr><td>${esc(fmtDate(x.txn_date))}</td><td>${esc(x.description || x.cat || (x.kind || 'Entry'))}</td><td class="num ${num(x.credit) > 0 ? 'in' : 'out'}">${fmtc(num(x.credit) || num(x.debit))}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('No activity yet', 'Your latest entries will appear here.');
+  const recentHTML = recent.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Action</th><th>Details</th></tr></thead><tbody>${recent.map(x => `<tr><td>${esc(fmtDate(String(x.created_at || '').slice(0, 10)))}</td><td><span class="badge">${esc(x.action || 'Activity')} · ${esc(x.entity || '')}</span></td><td>${esc(x.summary || '')}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('No activity yet', 'Your latest actions will appear here.');
 
   const monthRows = months.map((m) => `<tr>
     <td>${esc(m.label)}</td>
@@ -2426,8 +2435,10 @@ Object.assign(ACTIONS, {
     confirmModal('Delete entry?', `${esc(fmtDate(t.txn_date))} · ${esc(t.cat)} · ${fmtc(t.credit || t.debit)}${t.description ? ' · ' + esc(t.description) : ''}<br><span class="muted">It will move to the Recycle bin.</span>`, 'confirm-del-txn', `data-id="${t.id}"`);
   },
 async 'confirm-del-txn'(el) {
+    const deleted = S.rows.find((t) => t.id === el.dataset.id);
     const { error } = await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', el.dataset.id);
     if (error) return toast(error.message, 'error');
+    if (deleted) logAct('delete', L.LOAN_KINDS.includes(deleted.kind) ? 'Loan' : 'Exp & Inc', `${deleted.party || deleted.cat} · ${fmtc(deleted.credit || deleted.debit)}`);
     S.txns = S.txns.filter((t) => t.id !== el.dataset.id);
     enrich();
     closeModal();
@@ -2508,6 +2519,7 @@ async entry(form) {
       return showErr('f-err', error.message);
     }
     S.txns = id ? S.txns.map((t) => (t.id === id ? data : t)) : [...S.txns, data];
+    logAct(id ? 'edit' : 'add', 'Exp & Inc', `${cat.name} · ${fmtc(amount)}${party ? ' · ' + party : ''}`);
     enrich();
     closeModal();
     renderApp();
@@ -2700,6 +2712,7 @@ async 'confirm-person-del'(el) {
     if (!ids.length) return closeModal();
     const { error } = await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).in('id', ids);
     if (error) return toast(error.message, 'error');
+    logAct('delete', 'Loan', `${name} · ${ids.length} entries`);
     S.txns = S.txns.filter((t) => !ids.includes(t.id));
     enrich();
     closeModal();
@@ -2758,6 +2771,7 @@ async loan(form) {
         : await sb.from('transactions').insert(payload).select().single();
       if (error) throw error;
       S.txns = id ? S.txns.map((t) => (t.id === id ? data : t)) : [...S.txns, data];
+      logAct(id ? 'edit' : 'add', side === 'given' ? 'Receivable' : 'Returnable', `${party} · ${fmt(amount)}`);
       enrich();
       closeModal();
       renderApp();
@@ -2781,6 +2795,7 @@ async personRename(form) {
       return showErr('f-err', error.message);
     }
     S.txns = S.txns.map((t) => data.find((d) => d.id === t.id) || t);
+    logAct('edit', 'Loan', `${name} → ${nn}`);
     enrich();
     closeModal();
     renderApp();
