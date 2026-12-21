@@ -969,7 +969,7 @@ function summaryStartYM() {
   return base.length ? L.sortTxns(base)[0].txn_date.slice(0, 7) : L.currentYM();
 }
 
-const visibleCats = () => S.cats.filter((c) => !L.LOAN_KINDS.includes(c.kind));
+const visibleCats = () => S.cats.filter((c) => !L.LOAN_KINDS.includes(c.kind) && !c.is_hidden);
 
 const catMap = () => new Map(S.cats.map((c) => [c.id, c]));
 
@@ -1004,8 +1004,8 @@ const can = (k) => isAdmin() || userPerms()[k] !== false;
 const permHidden = (id) => !isAdmin() && Array.isArray(userPerms().hide) && userPerms().hide.includes(id);
 
 const PERM_ACTS = {
-  add: /^(add-entry|car-add|loan-add|inv-add|pay-add|cpay-add|cat-add)$/,
-  edit: /^(edit-txn|car-edit|person-edit|inv-edit|pay-edit|cpay-edit|cpay-mode|cat-edit|bin-restore)$/,
+  add: /^(add-entry|cat-quick-add|car-add|loan-add|inv-add|pay-add|cpay-add|cat-add)$/,
+  edit: /^(edit-txn|car-edit|person-edit|inv-edit|pay-edit|cpay-edit|cpay-mode|cat-edit|cat-hide|cat-merge|cat-merge-confirm|bin-restore)$/,
   delete: /^(del-txn|car-del|person-del|inv-del|pay-del|cpay-del|cat-del|bin-purge|confirm-del-|confirm-person-del|confirm-bin-purge)/,
   export: /^(export-all|export-page|backup|partner-stmt)$/,
 };
@@ -1105,36 +1105,43 @@ async function purgeExpiredBin() {
   S.bin.txns = S.bin.txns.filter((x) => x.deleted_at >= cutoff);
   for (const key of ['cars','inv','pay','cpay']) S.bin[key] = S.bin[key].filter((x) => x.deleted_at >= cutoff);
 }
+async function hkSyncPendingTxns({refresh=false}={}) {
+  if (!S.user || !navigator.onLine || S.ui.syncing) return {synced:0,pending:0,conflict:false};
+  const key='hk-pending-txns-'+S.user.id;
+  let pending=[]; try { pending=JSON.parse(localStorage.getItem(key)||'[]'); } catch {}
+  if (!pending.length) return {synced:0,pending:0,conflict:false};
+  S.ui.syncing=true;
+  const remaining=[]; let synced=0, conflict=false;
+  const sameFields=(a,b)=>['txn_date','category_id','description','party'].every(k=>String(a?.[k]??'')===String(b?.[k]??''))&&['credit','debit'].every(k=>Number(a?.[k]||0)===Number(b?.[k]||0));
+  try {
+    for (const item of pending) {
+      if (item.conflict) { remaining.push(item); conflict=true; continue; }
+      if (item.op==='update'&&item.id) {
+        const current=await sb.from('transactions').select('*').eq('id',item.id).maybeSingle();
+        if(current.error||!current.data){remaining.push(item);continue;}
+        if(item.original&&(current.data.deleted_at||!sameFields(current.data,item.original))){item.conflict=true;item.server_snapshot=current.data;remaining.push(item);conflict=true;continue;}
+        const q=await sb.from('transactions').update(item.payload).eq('id',item.id).select().maybeSingle();
+        if(q.error||!q.data){remaining.push(item);continue;}
+        S.txns=S.txns.map(t=>t.id===item.id?q.data:t);synced++;
+      } else {
+        const q=await sb.from('transactions').upsert(item.payload,{onConflict:'id'}).select().single();
+        if(q.error||!q.data){remaining.push(item);continue;}
+        S.txns=S.txns.some(t=>t.id===q.data.id)?S.txns.map(t=>t.id===q.data.id?q.data:t):[...S.txns,q.data];synced++;
+      }
+    }
+    localStorage.setItem(key,JSON.stringify(remaining));
+    if(!remaining.length)store.set('hk-last-sync-'+S.user.id,new Date().toISOString());
+    if(synced){enrich();if(refresh){renderApp();toast(synced+' offline entr'+(synced===1?'y':'ies')+' automatically synced.');}}
+    return {synced,pending:remaining.length,conflict};
+  } finally { S.ui.syncing=false; }
+}
 async function loadAll() {
   $('#app').innerHTML = '<div class="boot"><div class="spinner"></div></div>';
   try {
+    await hkSyncPendingTxns();
     const queueKey = 'hk-pending-txns-' + S.user.id;
     let queued = [];
     try { queued = JSON.parse(localStorage.getItem(queueKey) || '[]'); } catch { queued = []; }
-    if (navigator.onLine && queued.length) {
-      const remaining = [];
-      const sameFields = (a, b) => ['txn_date','category_id','description','party'].every((k) => String(a?.[k] ?? '') === String(b?.[k] ?? '')) && ['credit','debit'].every((k) => Number(a?.[k] || 0) === Number(b?.[k] || 0));
-      for (const item of queued) {
-        if (item.conflict) { remaining.push(item); continue; }
-        if (item.op === 'update' && item.id) {
-          const current = await sb.from('transactions').select('*').eq('id', item.id).maybeSingle();
-          if (current.error || !current.data) { remaining.push(item); continue; }
-          if (item.original && (current.data.deleted_at || !sameFields(current.data, item.original))) {
-            item.conflict = true; item.server_snapshot = current.data; remaining.push(item); continue;
-          }
-          const { error } = await sb.from('transactions').update(item.payload).eq('id', item.id);
-          if (error) remaining.push(item);
-        } else {
-          const q = item.payload?.id
-            ? await sb.from('transactions').upsert(item.payload, { onConflict: 'id' }).select().single()
-            : await sb.from('transactions').insert(item.payload).select().single();
-          if (q.error) remaining.push(item);
-        }
-      }
-      queued = remaining;
-      localStorage.setItem(queueKey, JSON.stringify(remaining));
-      if (remaining.length === 0) store.set('hk-last-sync-' + S.user.id, new Date().toISOString());
-    }
     const [p, c, t] = await Promise.all([
       sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
       sb.from('categories').select('*').order('sort').order('name'),
@@ -2046,12 +2053,16 @@ sb.auth.onAuthStateChange((event) => {
   if (!session) return renderLogin();
   S.user = session.user;
   await loadAll();
+  if (!window.__hkRetrySyncTimer) window.__hkRetrySyncTimer = setInterval(async () => {
+    if (!S.user || !navigator.onLine || S.ui.syncing || $('#modal-root .modal')) return;
+    let pending = 0; try { pending = JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]').length; } catch {}
+    if (!pending) return;
+    try { const r = await hkSyncPendingTxns({ refresh: true }); if (r.conflict) await loadAll(); } catch (e) { console.warn('Background sync retry failed', e); }
+  }, 20000);
 })();
 </script>
 
-<script type="text/plain" id="src-manifest">
-{"core":[["esc","const"],["num","const"],["HIDE","let"],["MASK","const"],["fmt","fn"],["fmtc","const"],["fmtDate","fn"],["sb","const"],["S","const"],["store","const"],["$","const"],["ICONS","const"],["ico","const"],["ROUTES","const"],["toast","fn"],["modal","fn"],["closeModal","fn"],["cssVar","fn"],["applyTheme","fn"],["isDark","fn"],["summaryStartYM","fn"],["visibleCats","const"],["catMap","const"],["enrich","fn"],["expIncRows","fn"],["kindRows","fn"],["isAdmin","const"],["isViewer","const"],["canEdit","const"],["PERM_KEYS","const"],["userPerms","const"],["can","const"],["permHidden","const"],["PERM_ACTS","const"],["PERM_MSG","const"],["blockedPerm","const"],["applyPerms","fn"],["friendlyErr","const"],["KEEP","const"],["visibleRoutes","const"],["rLabel","const"],["LOGIN_DOMAIN","const"],["loginName","const"],["money","const"],["download","fn"],["saveSheets","fn"],["fetchAllTxns","fn"],["loadBiz","fn"],["loadAll","fn"],["renderLogin","fn"],["renderBlocked","fn"],["routeFromHash","fn"],["shell","fn"],["renderApp","fn"],["queueChart","fn"],["drawCharts","fn"],["monthlyChartHTML","fn"],["kv","const"],["kpi","const"],["emptyBox","const"],["filterBar","fn"],["filterRows","fn"],["tableBlock","fn"],["registerResults","fn"],["refreshResults","fn"],["isStandalone","fn"],["installSteps","fn"],["logAct","fn"],["carLabel","const"],["modalHead","const"],["confirmModal","fn"],["showErr","fn"],["FORMS","const"],["ledgerAOA","fn"],["exportAll","fn"],["exportPage","fn"],["ACTIONS","const"],["CFG_DEF","const"],["COLOR_DEF","const"],["FONTS","const"],["isHex","const"],["cfgMerge","fn"],["SIDE_STYLES","const"],["BTN_STYLES","const"],["CARD_STYLES","const"],["PATTERNS","const"],["ROW_STYLES","const"],["SUM_SECTIONS","const"],["TBL_COLS","const"],["sumOrder","const"],["routeIco","const"],["isImg","const"],["brandMark","const"],["WORDS_ORIG","const"],["PRESETS","const"],["FEATS","const"],["feat","const"],["ROUTE_FEAT","const"],["CFG","let"],["hx","const"],["mixHex","const"],["lum","const"],["cfgCss","fn"],["applyCfg","fn"],["loadCfg","fn"],["orderedRoutes","const"],["onFilter","fn"],["lastAct","let"],["applyWords","fn"],["wordsObs","const"],["purgeExpiredBin","fn"]],"summary":[["summaryPage","fn"],["summaryAOA","fn"]],"transactions":[["transactionsPage","fn"],["entryModal","fn"],["syncEntry","fn"]],"loans":[["LOAN_SIDES","const"],["loanPending","fn"],["loanKinds","const"],["loanPct","const"],["loanKey","const"],["personIds","const"],["loanSection","fn"],["loanKpi","fn"],["loansPage","fn"],["loanModal","fn"],["ensureLoanCat","fn"],["personModal","fn"],["loansAOA","fn"]],"cars":[["sortBiz","const"],["signCls","const"],["bizErrBox","fn"],["carRows","const"],["bizStats","const"],["partnerNames","const"],["setupBox","const"],["dueHtml","const"],["carsTable","fn"],["carsPage","fn"],["stmtBtn","const"],["investCard","fn"],["profitCard","fn"],["partnerStatement","fn"],["listCard","fn"],["historyCard","const"],["paymentsCard","const"],["monthlyBizCard","fn"],["entryFormModal","fn"],["invModal","const"],["payModal","const"],["carExpRow","const"],["carShareRow","const"],["carModal","fn"],["updateCarPreview","fn"],["readCarForm","fn"],["carPayBlock","fn"],["carView","fn"],["cpayModal","fn"],["saveEntry","fn"],["carsAOA","fn"],["investAOA","fn"],["entriesAOA","const"],["profitAOA","fn"],["monthlyBizAOA","fn"],["carPaymentsAOA","fn"],["bizSheets","const"]],"categories":[["categoriesPage","fn"]],"bin":[["BIN_TABLES","const"],["BIN_LABEL","const"],["binItems","fn"],["binPage","fn"]],"activity":[["loadActivity","fn"],["activityPage","fn"]],"admin":[["adminCall","fn"],["loadAdmin","fn"],["PERM_LABEL","const"],["permPages","const"],["routeName","const"],["permSummary","fn"],["permFields","fn"],["syncPermBox","fn"],["readPerms","fn"],["adminPage","fn"],["genPassword","fn"]],"data":[["DM_T","const"],["DM","const"],["dmCars","const"],["dmText","fn"],["dmLoad","fn"],["dmSync","fn"],["dmShown","fn"],["dmRes","fn"],["dmPage","fn"],["dmField","fn"],["dmModal","fn"]],"site":[["sitePage","fn"],["siteRead","fn"],["sitePreview","const"],["loadSiteHist","fn"]],"settings":[["buildBackup","fn"],["backupAge","fn"],["settingsPage","fn"]]}
-</script>
+<script type="text/plain" id="src-manifest">{"core":[["esc","const"],["num","const"],["HIDE","let"],["MASK","const"],["fmt","fn"],["fmtc","const"],["fmtDate","fn"],["sb","const"],["S","const"],["store","const"],["$","const"],["ICONS","const"],["ico","const"],["ROUTES","const"],["toast","fn"],["modal","fn"],["closeModal","fn"],["cssVar","fn"],["applyTheme","fn"],["isDark","fn"],["summaryStartYM","fn"],["visibleCats","const"],["catMap","const"],["enrich","fn"],["expIncRows","fn"],["kindRows","fn"],["isAdmin","const"],["isViewer","const"],["canEdit","const"],["PERM_KEYS","const"],["userPerms","const"],["can","const"],["permHidden","const"],["PERM_ACTS","const"],["PERM_MSG","const"],["blockedPerm","const"],["applyPerms","fn"],["friendlyErr","const"],["KEEP","const"],["visibleRoutes","const"],["rLabel","const"],["LOGIN_DOMAIN","const"],["loginName","const"],["money","const"],["download","fn"],["saveSheets","fn"],["fetchAllTxns","fn"],["loadBiz","fn"],["loadAll","fn"],["renderLogin","fn"],["renderBlocked","fn"],["routeFromHash","fn"],["shell","fn"],["renderApp","fn"],["queueChart","fn"],["drawCharts","fn"],["monthlyChartHTML","fn"],["kv","const"],["kpi","const"],["emptyBox","const"],["filterBar","fn"],["filterRows","fn"],["tableBlock","fn"],["registerResults","fn"],["refreshResults","fn"],["isStandalone","fn"],["installSteps","fn"],["logAct","fn"],["carLabel","const"],["modalHead","const"],["confirmModal","fn"],["showErr","fn"],["FORMS","const"],["ledgerAOA","fn"],["exportAll","fn"],["exportPage","fn"],["ACTIONS","const"],["CFG_DEF","const"],["COLOR_DEF","const"],["FONTS","const"],["isHex","const"],["cfgMerge","fn"],["SIDE_STYLES","const"],["BTN_STYLES","const"],["CARD_STYLES","const"],["PATTERNS","const"],["ROW_STYLES","const"],["SUM_SECTIONS","const"],["TBL_COLS","const"],["sumOrder","const"],["routeIco","const"],["isImg","const"],["brandMark","const"],["WORDS_ORIG","const"],["PRESETS","const"],["FEATS","const"],["feat","const"],["ROUTE_FEAT","const"],["CFG","let"],["hx","const"],["mixHex","const"],["lum","const"],["cfgCss","fn"],["applyCfg","fn"],["loadCfg","fn"],["orderedRoutes","const"],["onFilter","fn"],["lastAct","let"],["applyWords","fn"],["wordsObs","const"],["purgeExpiredBin","fn"],["hkSyncPendingTxns","fn"]],"summary":[["summaryPage","fn"],["summaryAOA","fn"]],"transactions":[["transactionsPage","fn"],["entryModal","fn"],["syncEntry","fn"]],"loans":[["LOAN_SIDES","const"],["loanPending","fn"],["loanKinds","const"],["loanPct","const"],["loanKey","const"],["personIds","const"],["loanSection","fn"],["loanKpi","fn"],["loansPage","fn"],["loanModal","fn"],["ensureLoanCat","fn"],["personModal","fn"],["loansAOA","fn"]],"cars":[["sortBiz","const"],["signCls","const"],["bizErrBox","fn"],["carRows","const"],["bizStats","const"],["partnerNames","const"],["setupBox","const"],["dueHtml","const"],["carsTable","fn"],["carsPage","fn"],["stmtBtn","const"],["investCard","fn"],["profitCard","fn"],["partnerStatement","fn"],["listCard","fn"],["historyCard","const"],["paymentsCard","const"],["monthlyBizCard","fn"],["entryFormModal","fn"],["invModal","const"],["payModal","const"],["carExpRow","const"],["carShareRow","const"],["carModal","fn"],["updateCarPreview","fn"],["readCarForm","fn"],["carPayBlock","fn"],["carView","fn"],["cpayModal","fn"],["saveEntry","fn"],["carsAOA","fn"],["investAOA","fn"],["entriesAOA","const"],["profitAOA","fn"],["monthlyBizAOA","fn"],["carPaymentsAOA","fn"],["bizSheets","const"]],"categories":[["categoriesPage","fn"]],"bin":[["BIN_TABLES","const"],["BIN_LABEL","const"],["binItems","fn"],["binPage","fn"]],"activity":[["loadActivity","fn"],["activityPage","fn"]],"admin":[["adminCall","fn"],["loadAdmin","fn"],["PERM_LABEL","const"],["permPages","const"],["routeName","const"],["permSummary","fn"],["permFields","fn"],["syncPermBox","fn"],["readPerms","fn"],["adminPage","fn"],["genPassword","fn"]],"data":[["DM_T","const"],["DM","const"],["dmCars","const"],["dmText","fn"],["dmLoad","fn"],["dmSync","fn"],["dmShown","fn"],["dmRes","fn"],["dmPage","fn"],["dmField","fn"],["dmModal","fn"]],"site":[["sitePage","fn"],["siteRead","fn"],["sitePreview","const"],["loadSiteHist","fn"]],"settings":[["buildBackup","fn"],["backupAge","fn"],["settingsPage","fn"]]}</script>
 
 <script type="text/plain" id="src-page-summary">
 /* summary */
@@ -2272,6 +2283,22 @@ async 'offline-conflict-discard'(el) {
   },
 });
 
+async function queueEntryOffline(id,payload) {
+  const key='hk-pending-txns-'+S.user.id,pending=JSON.parse(localStorage.getItem(key)||'[]'),now=new Date().toISOString();
+  if(id&&pending.some(x=>(x.op==='insert'||!x.op)&&(x.local_id===id||x.payload?.id===id))){
+    const item=pending.find(x=>x.local_id===id||x.payload?.id===id);if(item)item.payload={...item.payload,...payload};
+  }else if(id){
+    const existing=S.txns.find(x=>x.id===id),queued=pending.find(x=>x.op==='update'&&x.id===id);
+    if(queued)queued.payload={...queued.payload,...payload};
+    else pending.push({op:'update',id,payload,original:existing?Object.fromEntries(['txn_date','category_id','description','party','credit','debit'].map(k=>[k,existing[k]??null])):null,queued_at:now});
+  }else{
+    const localId=crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);});
+    payload.id=localId;pending.push({op:'insert',local_id:localId,payload,queued_at:now});S.txns=[...S.txns,{...payload,id:localId,created_at:now,_offline_pending:true}];
+  }
+  localStorage.setItem(key,JSON.stringify(pending));
+  if(id)S.txns=S.txns.map(t=>t.id===id?{...t,...payload,_offline_pending:true}:t);
+  enrich();closeModal();renderApp();toast('Entry saved offline. It will sync automatically when the connection returns.');
+}
 Object.assign(FORMS, {
 async entry(form) {
     const fd = new FormData(form);
@@ -2295,29 +2322,8 @@ async entry(form) {
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
     if (!navigator.onLine) {
-      try {
-        const key = 'hk-pending-txns-' + S.user.id;
-        const pending = JSON.parse(localStorage.getItem(key) || '[]');
-        const now = new Date().toISOString();
-        if (id && pending.some((x) => (x.op === 'insert' || !x.op) && (x.local_id === id || x.payload?.id === id))) {
-          const queuedInsert = pending.find((x) => x.local_id === id || x.payload?.id === id);
-          if (queuedInsert) queuedInsert.payload = { ...queuedInsert.payload, ...payload };
-        } else if (id) {
-          const existing = S.txns.find((x) => x.id === id);
-          const queuedEdit = pending.find((x) => x.op === 'update' && x.id === id);
-          if (queuedEdit) queuedEdit.payload = { ...queuedEdit.payload, ...payload };
-          else pending.push({ op: 'update', id, payload, original: existing ? Object.fromEntries(['txn_date','category_id','description','party','credit','debit'].map((k) => [k, existing[k] ?? null])) : null, queued_at: now });
-        } else {
-          const localId = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); }));
-          payload.id = localId;
-          pending.push({ op: 'insert', local_id: localId, payload, queued_at: now });
-          S.txns = [...S.txns, { ...payload, id: localId, created_at: now, _offline_pending: true }];
-        }
-        localStorage.setItem(key, JSON.stringify(pending));
-        if (id) S.txns = S.txns.map((t) => t.id === id ? { ...t, ...payload, _offline_pending: true } : t);
-        enrich(); closeModal(); renderApp();
-        toast('Offline save ho gayi. Internet aate hi sync hogi.');
-      } catch (e) { btn.disabled = false; return showErr('f-err', 'Offline save nahi ho saki. Phone storage check karein.'); }
+      try { await queueEntryOffline(id,payload); }
+      catch (e) { btn.disabled=false; return showErr('f-err','Offline save nahi ho saki. Phone storage check karein.'); }
       return;
     }
     const q = id
@@ -2325,6 +2331,10 @@ async entry(form) {
       : sb.from('transactions').insert(payload).select().single();
     const { data, error } = await q;
     if (error) {
+      if (error.status === 503 || /Internet nahi hai|Failed to fetch|NetworkError|Load failed/i.test(error.message || '')) {
+        try { await queueEntryOffline(id,payload); } catch (e) { btn.disabled=false; return showErr('f-err','Network unavailable and offline queue could not save this entry.'); }
+        return;
+      }
       btn.disabled = false;
       return showErr('f-err', error.message);
     }
