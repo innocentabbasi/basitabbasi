@@ -4427,6 +4427,9 @@ function settingsPage() {
     ${feat('backup') ? section('Backup', `
       <p class="muted">Download a restorable backup file of your data.</p>
       <button class="btn" data-act="backup">${ico('download')} Backup download (JSON)</button>
+      <button class="btn" data-act="restore-backup">Restore Backup (merge)</button>
+      <input type="file" id="backup-file" accept="application/json,.json" hidden>
+      <p class="hint">Restore existing entries ko delete nahi karta; backup ke IDs wali entries update hongi aur missing entries add hongi.</p>
     `, 'backup restore json') : ''}
     ${feat('install') ? section('Mobile App', `
       <p class="muted">Install Hisab Kitab on your phone.</p>
@@ -4569,6 +4572,33 @@ document.addEventListener('keydown', e => {
 }, true);
 
 Object.assign(ACTIONS, {
+'restore-backup'() { $('#backup-file')?.click(); },
+async 'restore-backup-confirm'() {
+    const o = S.ui.restoreDraft;
+    if (!o || o.app !== 'hisab-kitab') throw new Error('Backup file is not valid.');
+    const uid = S.user.id;
+    const jobs = [
+      ['categories', (o.categories || []).filter(x => !x.is_system)],
+      ['transactions', o.transactions || []],
+      ['car_deals', o.car_deals || []],
+      ['car_payments', o.car_payments || []],
+      ['partner_invest_log', o.partner_invest_log || []],
+      ['partner_profit_paid', o.partner_profit_paid || []],
+    ];
+    for (const [table, rows] of jobs) {
+      if (!rows.length) continue;
+      const safe = rows.filter(x => x && x.id).map(x => ({ ...x, user_id: uid }));
+      if (!safe.length) continue;
+      const { error } = await sb.from(table).upsert(safe, { onConflict: 'id' });
+      if (error) throw new Error('Restore failed for ' + table + ': ' + error.message);
+    }
+    if (o.profile && Number.isFinite(Number(o.profile.opening_balance))) {
+      const { error } = await sb.from('profiles').update({ opening_balance: Number(o.profile.opening_balance) }).eq('id', uid);
+      if (error) throw error;
+    }
+    S.ui.restoreDraft = null; closeModal(); await loadAll();
+    toast('Backup data restored. Existing rows were merged, not cleared.');
+  },
 backup() {
     const blob = new Blob([JSON.stringify(buildBackup(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -4582,6 +4612,19 @@ backup() {
     renderApp();
     toast('Backup downloaded');
   },
+});
+
+document.addEventListener('change', async (e) => {
+  if (e.target?.id !== 'backup-file') return;
+  const file = e.target.files?.[0]; if (!file) return;
+  try {
+    const o = JSON.parse(await file.text());
+    if (!o || o.app !== 'hisab-kitab' || !Array.isArray(o.transactions) || !Array.isArray(o.categories)) throw new Error('This is not a valid Hisab Kitab backup.');
+    S.ui.restoreDraft = o;
+    const count = ['categories','transactions','car_deals','car_payments','partner_invest_log','partner_profit_paid'].reduce((n,k)=>n+(Array.isArray(o[k])?o[k].length:0),0);
+    confirmModal('Restore Backup?', 'Backup mein ' + count + ' records hain. Ye aapke current data ko clear nahi karega; matching IDs update aur baqi add karega. Kya restore karna hai?', 'restore-backup-confirm');
+  } catch (err) { toast(err.message || 'Backup file invalid hai.', 'error'); }
+  e.target.value = '';
 });
 
 Object.assign(FORMS, {
