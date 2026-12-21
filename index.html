@@ -2191,8 +2191,8 @@ function summaryPage() {
         ${isAdmin() ? '<button class="btn" data-act="edit-dashboard">Edit Dashboard</button>' : ''}
       </div>
       <div class="grid g3" style="margin-bottom:16px">
-        ${dash.add_expense !== false ? `<button class="btn primary" data-act="add-entry" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_expense','Add Expense')}</button>` : ''}
-        ${dash.add_loan !== false ? `<button class="btn primary" data-act="loan-add" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_loan','Add Loan')}</button>` : ''}
+        ${dash.add_expense !== false ? `<button class="btn primary" data-act="add-entry" data-direction="out" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_expense','Add Expense')}</button>` : ''}
+        ${dash.add_loan !== false ? `<button class="btn primary" data-act="loan-add" data-side="given" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_loan','Add Loan')}</button>` : ''}
         ${dash.add_car !== false ? `<button class="btn primary" data-act="car-add" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_car','Add Car')}</button>` : ''}
       </div>
       <div class="grid g3">
@@ -2297,14 +2297,14 @@ function transactionsPage() {
   </section>`;
 }
 
-function entryModal({ id, kinds, catId } = {}) {
+function entryModal({ id, kinds, catId, direction } = {}) {
   const t = id ? S.rows.find((r) => r.id === id) : null;
   const usage = new Map(); for (const r of S.rows) usage.set(r.category_id, (usage.get(r.category_id) || 0) + 1);
   const cats = visibleCats().filter((c) => (!kinds || kinds.includes(c.kind)) && (!c.is_hidden || c.id === t?.category_id)).sort((a, b) => (usage.get(b.id) || 0) - (usage.get(a.id) || 0) || a.name.localeCompare(b.name));
   const sel = t ? t.category_id : catId || (cats.length === 1 ? cats[0].id : '');
   const opts = cats.map((c) => `<option value="${c.id}" data-kind="${c.kind}" data-dir="${c.direction}" ${c.id === sel ? 'selected' : ''}>${c.parent_id ? '↳ ' : ''}${c.icon ? esc(c.icon) + ' ' : ''}${esc(c.name)}</option>`).join('');
   const parties = [...new Set(S.rows.map((r) => r.party).filter(Boolean))].map((p) => `<option value="${esc(p)}"></option>`).join('');
-  const dir = t ? (t.credit > 0 ? 'in' : 'out') : '';
+  const dir = t ? (t.credit > 0 ? 'in' : 'out') : (direction === 'in' || direction === 'out' ? direction : '');
   modal(`<form data-form="entry" data-id="${esc(id || '')}" novalidate autocomplete="off">
     ${modalHead(t ? 'Edit entry' : 'Add entry')}
     <div class="modal-b">
