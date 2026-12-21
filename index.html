@@ -1533,7 +1533,7 @@ function exportPage(key) {
 
 const ACTIONS = {};
 
-const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false };
+const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false, dashboard: { total_balance: true, pending_loans: true, cars_stock: true, recent_activity: true, add_expense: true, add_loan: true, add_car: true, labels: {} } };
 
 const COLOR_DEF = { brand: '#0b6b5f', brand2: '#0f8a79', side: '#0b2a2e', inc: '#0b7a4f', exp: '#c8372d', dbrand: '#2bb5a1', dbrand2: '#4cc9b6', dside: '#08181b', login_bg: '#0b6b5f' };
 
@@ -2120,6 +2120,12 @@ function summaryPage() {
   const todayIncome = todayRows.reduce((sum, r) => sum + num(r.credit), 0);
   const todayExpense = todayRows.reduce((sum, r) => sum + num(r.debit), 0);
   const todayBalance = todayIncome - todayExpense;
+  const dash = CFG.dashboard || {};
+  const dashLabel = (key, fallback) => esc((dash.labels || {})[key] || fallback);
+  const recent = [...S.rows].sort((a, b) => String(b.created_at || b.txn_date || '').localeCompare(String(a.created_at || a.txn_date || ''))).slice(0, 5);
+  const stockCount = (S.cars || []).filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length;
+  const pendingLoanTotal = num(rec.total) + num(ret.total);
+  const recentHTML = recent.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Activity</th><th class="num">Amount</th></tr></thead><tbody>${recent.map(x => `<tr><td>${esc(fmtDate(x.txn_date))}</td><td>${esc(x.description || x.cat || (x.kind || 'Entry'))}</td><td class="num ${num(x.credit) > 0 ? 'in' : 'out'}">${fmtc(num(x.credit) || num(x.debit))}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('No activity yet', 'Your latest entries will appear here.');
 
   const monthRows = months.map((m) => `<tr>
     <td>${esc(m.label)}</td>
@@ -2176,6 +2182,25 @@ function summaryPage() {
 
   return `
   <section class="card" style="margin-bottom:16px">
+    <div class="card-b" style="padding:20px">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+        <div style="flex:1;min-width:180px"><h2 style="font-size:22px;color:var(--text);text-transform:none;letter-spacing:0">Welcome, ${esc(S.profile?.full_name || 'User')}</h2><p class="muted" style="margin:4px 0 0">Your business at a glance</p></div>
+        ${isAdmin() ? '<button class="btn" data-act="edit-dashboard">Edit Dashboard</button>' : ''}
+      </div>
+      <div class="grid g3" style="margin-bottom:16px">
+        ${dash.add_expense !== false ? `<button class="btn primary" data-act="add-entry" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_expense','Add Expense')}</button>` : ''}
+        ${dash.add_loan !== false ? `<button class="btn primary" data-act="loan-add" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_loan','Add Loan')}</button>` : ''}
+        ${dash.add_car !== false ? `<button class="btn primary" data-act="car-add" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_car','Add Car')}</button>` : ''}
+      </div>
+      <div class="grid g3">
+        ${dash.total_balance !== false ? kpi(dashLabel('total_balance','Total Balance'), fmtc(opening + tot.net)) : ''}
+        ${dash.pending_loans !== false ? kpi(dashLabel('pending_loans','Pending Loans'), fmtc(pendingLoanTotal)) : ''}
+        ${dash.cars_stock !== false ? kpi(dashLabel('cars_stock','Cars in Stock'), String(stockCount)) : ''}
+      </div>
+    </div>
+  </section>
+  ${dash.recent_activity !== false ? `<section class="card" style="margin-bottom:16px"><div class="card-h"><h2>${dashLabel('recent_activity','Recent Activity')}</h2></div><div class="card-b">${recentHTML}</div></section>` : ''}
+  <section class="card" style="margin-bottom:16px">
     <div class="card-h"><h2>Today's Summary</h2></div>
     <div class="card-b"><div class="grid g3">
       ${kpi('Today Income', money(todayIncome), '', 'in')}
@@ -2191,6 +2216,38 @@ function summaryPage() {
   <div class="grid g2">${body}</div>
 `;
 }
+
+Object.assign(ACTIONS, {
+  'edit-dashboard'() {
+    if (!isAdmin()) return;
+    const d = CFG.dashboard || CFG_DEF.dashboard, labels = d.labels || {};
+    const field = (k, title, def) => `<div class="field"><label>${title}</label><input class="input" name="lbl_${k}" value="${esc(labels[k] || def)}"></div>`;
+    const toggle = (k, title) => `<label class="perm-pg"><input type="checkbox" name="show_${k}" ${d[k] !== false ? 'checked' : ''}> ${title}</label>`;
+    modal(`<form data-form="dashboardEdit">${modalHead('Edit Dashboard')}<div class="modal-b">
+      <div class="sec-t">Cards - Show / Hide and rename</div>${toggle('total_balance','Total Balance')}${field('total_balance','Card name','Total Balance')}
+      ${toggle('pending_loans','Pending Loans')}${field('pending_loans','Card name','Pending Loans')}
+      ${toggle('cars_stock','Cars in Stock')}${field('cars_stock','Card name','Cars in Stock')}
+      ${toggle('recent_activity','Recent Activity')}${field('recent_activity','Section name','Recent Activity')}
+      <div class="sec-t" style="margin-top:14px">Quick Buttons</div>
+      ${toggle('add_expense','Add Expense')}${field('add_expense','Button name','Add Expense')}
+      ${toggle('add_loan','Add Loan')}${field('add_loan','Button name','Add Loan')}
+      ${toggle('add_car','Add Car')}${field('add_car','Button name','Add Car')}
+    </div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save Dashboard</button></div></form>`);
+  },
+});
+Object.assign(FORMS, {
+  async dashboardEdit(form) {
+    if (!isAdmin()) throw new Error('Admin access only.');
+    const fd = new FormData(form), old = CFG.dashboard || CFG_DEF.dashboard, labels = { ...(old.labels || {}) };
+    for (const k of ['total_balance','pending_loans','cars_stock','recent_activity','add_expense','add_loan','add_car']) labels[k] = String(fd.get('lbl_' + k) || '').trim().slice(0,50);
+    const next = { ...old, labels };
+    for (const k of ['total_balance','pending_loans','cars_stock','recent_activity','add_expense','add_loan','add_car']) next[k] = fd.has('show_' + k);
+    const merged = { ...CFG, dashboard: next };
+    const { error } = await sb.from('app_settings').upsert({ key: 'site', value: merged });
+    if (error) throw error;
+    CFG = cfgMerge(merged); applyCfg(CFG); closeModal(); renderApp(); toast('Dashboard settings saved.');
+  },
+});
 
 function summaryAOA() {
   const rows = expIncRows();
@@ -4126,7 +4183,7 @@ function sitePage() {
 }
 
 function siteRead(form) {
-  const fd = new FormData(form), g = (n) => String(fd.get(n) ?? '').trim(), c = cfgMerge({});
+  const fd = new FormData(form), g = (n) => String(fd.get(n) ?? '').trim(), c = cfgMerge(CFG);
   c.name = g('name') || CFG_DEF.name; c.tag = g('tag'); c.shop_name = g('shop_name').slice(0, 80); c.showroom_name = g('showroom_name').slice(0, 80); c.shop_logo = isImg(g('shop_logo')) ? g('shop_logo') : ''; c.showroom_logo = isImg(g('showroom_logo')) ? g('showroom_logo') : ''; c.cur = g('cur') || CFG_DEF.cur;
   c.login_title = g('login_title') || CFG_DEF.login_title; c.login_text = g('login_text') || CFG_DEF.login_text;
   for (const k of Object.keys(COLOR_DEF)) { const x = g(k).toLowerCase(); c[k] = isHex(x) && x !== COLOR_DEF[k] ? x : ''; }
