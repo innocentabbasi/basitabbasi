@@ -4473,7 +4473,7 @@ async password(form) {
     if (ts && (!oldest || ts < oldest)) oldest = ts;
     var t = oldest ? new Date(oldest).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     var b = barEl(); offlineShown = true; b.onclick = null;
-    b.textContent = 'Aap OFFLINE hain - Aakhri Update: ' + (t || 'maloom nahi') + '. Nayi entries local save hongi.';
+    b.textContent = navigator.onLine ? 'Connection issue — saved data is being shown. Pending entries will retry automatically.' : 'Aap OFFLINE hain - Aakhri Update: ' + (t || 'maloom nahi') + '. Nayi entries local save hongi.';
     b.style.display = 'block';
   }
   function hideBar() { if (bar) bar.style.display = 'none'; offlineShown = false; oldest = 0; }
@@ -4509,7 +4509,7 @@ async password(form) {
       try { return await fetch(input, init); } catch (e) { if (url.indexOf('/rest/v1/rpc/') >= 0 || true) return offlineErr(); }
     }
     var h = new Headers(init.headers || {});
-    var key = method + '|' + url + '|' + (h.get('range') || '') + '|' + (h.get('accept') || '') + '|' + (h.get('prefer') || '');
+    var savedSession = hkStoredSession();\n    var cacheScope = savedSession && savedSession.user ? savedSession.user.id : 'anonymous';\n    var key = cacheScope + '|' + method + '|' + url + '|' + (h.get('range') || '') + '|' + (h.get('accept') || '') + '|' + (h.get('prefer') || '');
     var ctl = null, timer = 0, opts = init;
     if (!init.signal && typeof AbortController !== 'undefined') { ctl = new AbortController(); timer = setTimeout(function () { ctl.abort(); }, 15000); opts = Object.assign({}, init, { signal: ctl.signal }); }
     try {
