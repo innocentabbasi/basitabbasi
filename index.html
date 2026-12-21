@@ -4110,7 +4110,7 @@ function settingsPage() {
         <button class="btn primary" type="submit">Update password</button>
       </form>`, 'password security change login')}
     ${section('Language', `
-      <div class="field"><label for="hk-language">App Language</label><select class="input" id="hk-language"><option value="en" ${lang==='en'?'selected':''}>English</option><option value="ur" ${lang==='ur'?'selected':''}>اردو (Urdu)</option></select><small class="hint">Urdu mode changes text direction and available translated settings labels; some detailed reports may remain in English.</small></div>`, 'language english urdu')}
+      <div class="field"><label for="hk-language">App Language</label><select class="input" id="hk-language"><option value="en" ${lang==='en'?'selected':''}>English</option><option value="ur" ${lang==='ur'?'selected':''}>اردو (Urdu)</option></select><small class="hint">Urdu mode currently switches the layout to right-to-left; some app labels and reports will still appear in English.</small></div>`, 'language english urdu')}
     ${section('Date Format', `
       <div class="field"><label for="hk-date-format">Choose date format</label><select class="input" id="hk-date-format"><option value="month" ${dateFmt==='month'?'selected':''}>21 Dec 2026</option><option value="dash" ${dateFmt==='dash'?'selected':''}>21-12-2026</option></select></div>`, 'date format date display')}
     ${section('Font Size', `
