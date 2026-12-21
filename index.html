@@ -2203,7 +2203,7 @@ function entryModal({ id, kinds, catId } = {}) {
   const usage = new Map(); for (const r of S.rows) usage.set(r.category_id, (usage.get(r.category_id) || 0) + 1);
   const cats = visibleCats().filter((c) => (!kinds || kinds.includes(c.kind)) && (!c.is_hidden || c.id === t?.category_id)).sort((a, b) => (usage.get(b.id) || 0) - (usage.get(a.id) || 0) || a.name.localeCompare(b.name));
   const sel = t ? t.category_id : catId || (cats.length === 1 ? cats[0].id : '');
-  const opts = cats.map((c) => `<option value="${c.id}" data-kind="${c.kind}" data-dir="${c.direction}" ${c.id === sel ? 'selected' : ''}>${c.parent_id ? '↳ ' : ''}${c.icon ? c.icon + ' ' : ''}${esc(c.name)}</option>`).join('');
+  const opts = cats.map((c) => `<option value="${c.id}" data-kind="${c.kind}" data-dir="${c.direction}" ${c.id === sel ? 'selected' : ''}>${c.parent_id ? '↳ ' : ''}${c.icon ? esc(c.icon) + ' ' : ''}${esc(c.name)}</option>`).join('');
   const parties = [...new Set(S.rows.map((r) => r.party).filter(Boolean))].map((p) => `<option value="${esc(p)}"></option>`).join('');
   const dir = t ? (t.credit > 0 ? 'in' : 'out') : '';
   modal(`<form data-form="entry" data-id="${esc(id || '')}" novalidate autocomplete="off">
@@ -3361,7 +3361,7 @@ function catDetail(id){
  const st=catMonthStats(id),months=catMonthRows(id),max=Math.max(1,...months.map(x=>x.total)),limit=num(c.budget),exceeded=limit>0&&st.debit>limit;
  const color=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:'#0b8f80';
  const chart=months.map(m=>'<div class="cat-chart-col"><div class="cat-chart-value">'+esc(fmt(m.total))+'</div><div class="cat-chart-track"><i style="height:'+Math.max(3,Math.round(m.total/max*100))+'%;background:'+color+'"></i></div><small>'+m.label+'</small></div>').join('');
- modal('<div>'+modalHead((c.icon||'🏷️')+' '+esc(c.name))+'<div class="modal-b"><div class="cat-detail-total"><span>This Month Total</span><strong>'+fmtc(st.total)+'</strong></div><div class="grid g2" style="margin-top:12px"><div class="kpi"><small>Expense</small><b>'+fmtc(st.debit)+'</b></div><div class="kpi"><small>Income</small><b>'+fmtc(st.credit)+'</b></div></div>'+(limit>0?'<p class="cat-limit-line">Monthly Limit: <b>'+fmtc(limit)+'</b> · Used: <b>'+fmtc(st.debit)+'</b> '+(exceeded?'<span class="badge out">Limit Exceeded</span>':'')+'</p>':'<p class="muted">Monthly Limit not set.</p>')+'<h3 style="margin:18px 0 8px">Monthly Chart</h3><div class="cat-chart">'+chart+'</div>'+(c.note?'<p class="hint">'+esc(c.note)+'</p>':'')+'</div><div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn primary" data-act="cat-quick-add" data-id="'+c.id+'">+ Quick Add</button></div></div>',true);
+ modal('<div>'+modalHead(esc(c.icon||'🏷️')+' '+esc(c.name))+'<div class="modal-b"><div class="cat-detail-total"><span>This Month Total</span><strong>'+fmtc(st.total)+'</strong></div><div class="grid g2" style="margin-top:12px"><div class="kpi"><small>Expense</small><b>'+fmtc(st.debit)+'</b></div><div class="kpi"><small>Income</small><b>'+fmtc(st.credit)+'</b></div></div>'+(limit>0?'<p class="cat-limit-line">Monthly Limit: <b>'+fmtc(limit)+'</b> · Used: <b>'+fmtc(st.debit)+'</b> '+(exceeded?'<span class="badge out">Limit Exceeded</span>':'')+'</p>':'<p class="muted">Monthly Limit not set.</p>')+'<h3 style="margin:18px 0 8px">Monthly Chart</h3><div class="cat-chart">'+chart+'</div>'+(c.note?'<p class="hint">'+esc(c.note)+'</p>':'')+'</div><div class="modal-f"><button class="btn" data-act="close-modal">Close</button><button class="btn primary" data-act="cat-quick-add" data-id="'+c.id+'">+ Quick Add</button></div></div>',true);
 }
 
 function categoriesPage(){
@@ -4509,7 +4509,9 @@ async password(form) {
       try { return await fetch(input, init); } catch (e) { if (url.indexOf('/rest/v1/rpc/') >= 0 || true) return offlineErr(); }
     }
     var h = new Headers(init.headers || {});
-    var savedSession = hkStoredSession();\n    var cacheScope = savedSession && savedSession.user ? savedSession.user.id : 'anonymous';\n    var key = cacheScope + '|' + method + '|' + url + '|' + (h.get('range') || '') + '|' + (h.get('accept') || '') + '|' + (h.get('prefer') || '');
+    var savedSession = hkStoredSession();
+    var cacheScope = savedSession && savedSession.user ? savedSession.user.id : 'anonymous';
+    var key = cacheScope + '|' + method + '|' + url + '|' + (h.get('range') || '') + '|' + (h.get('accept') || '') + '|' + (h.get('prefer') || '');
     var ctl = null, timer = 0, opts = init;
     if (!init.signal && typeof AbortController !== 'undefined') { ctl = new AbortController(); timer = setTimeout(function () { ctl.abort(); }, 15000); opts = Object.assign({}, init, { signal: ctl.signal }); }
     try {
