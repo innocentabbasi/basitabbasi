@@ -1270,7 +1270,7 @@ function routeFromHash() {
 
 function shell(content) {
   const r = ROUTES.find((x) => x.id === S.route);
-  const dualBrandHeader = S.route === 'summary' ? `<section class="dual-brand-header"><div class="dual-brand-logo">${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo">` : '<span class="dual-brand-placeholder">Shop</span>'}<small>${esc(CFG.shop_name || 'Shop')}</small></div><div class="dual-brand-title">${esc(CFG.showroom_name || 'Showroom')}</div><div class="dual-brand-logo">${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo">` : '<span class="dual-brand-placeholder">Showroom</span>'}<small>${esc(CFG.showroom_name || 'Showroom')}</small></div></section>` : '';
+  const dualBrandHeader = S.route === 'summary' && CFG.header_on !== false ? `<section class="dual-brand-header" style="${isHex(CFG.header_color) ? 'background:' + CFG.header_color : ''}"><div class="dual-brand-logo">${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo">` : '<span class="dual-brand-placeholder">Shop</span>'}<small>${esc(CFG.shop_name || 'Shop')}</small></div><div class="dual-brand-title">${esc(CFG.showroom_name || 'Showroom')}</div><div class="dual-brand-logo">${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo">` : '<span class="dual-brand-placeholder">Showroom</span>'}<small>${esc(CFG.showroom_name || 'Showroom')}</small></div></section>` : '';
   const nav = visibleRoutes()
     .map((x) => `<a href="#/${x.id}" class="${x.id === S.route ? 'active' : ''}" data-act="nav" title="${esc(rLabel(x))}">${routeIco(x)}<span>${esc(rLabel(x))}</span></a>`).join('');
   const name = S.profile?.full_name || S.user?.email || '';
@@ -1304,12 +1304,12 @@ function shell(content) {
 }
 
 function showWelcomeScreen() {
-  if (S.ui.welcomeShown || !S.user || !S.profile || S.route !== 'summary') return;
+  if (S.ui.welcomeShown || CFG.welcome_on === false || !S.user || !S.profile || S.route !== 'summary') return;
   S.ui.welcomeShown = true;
   const logo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder">${esc(label)}</div>`;
   const el = document.createElement('div');
   el.className = 'hk-welcome';
-  el.innerHTML = `<div class="hk-welcome-inner"><div class="hk-welcome-logos"><div class="hk-welcome-logo">${logo(CFG.shop_logo, CFG.shop_name || 'Shop')}<div>${esc(CFG.shop_name || 'Shop')}</div></div><div class="hk-welcome-logo">${logo(CFG.showroom_logo, CFG.showroom_name || 'Showroom')}<div>${esc(CFG.showroom_name || 'Showroom')}</div></div></div><h1>${esc(CFG.showroom_name || CFG.name || 'Welcome')}</h1></div>`;
+  el.innerHTML = `<div class="hk-welcome-inner"><div class="hk-welcome-logos"><div class="hk-welcome-logo">${logo(CFG.shop_logo, CFG.shop_name || 'Shop')}<div>${esc(CFG.shop_name || 'Shop')}</div></div><div class="hk-welcome-logo">${logo(CFG.showroom_logo, CFG.showroom_name || 'Showroom')}<div>${esc(CFG.showroom_name || 'Showroom')}</div></div></div><h1>${esc(CFG.welcome_text || 'Welcome')}${CFG.welcome_name !== false ? ', ' + esc(S.profile?.full_name || '') : ''}</h1></div>`;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2600);
 }
@@ -1534,7 +1534,7 @@ function exportPage(key) {
 
 const ACTIONS = {};
 
-const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false, dashboard: { total_balance: true, pending_loans: true, cars_stock: true, recent_activity: true, add_expense: true, add_loan: true, add_car: true, labels: {} } };
+const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false, dashboard: { total_balance: true, pending_loans: true, cars_stock: true, recent_activity: true, add_expense: true, add_loan: true, add_car: true, labels: {} }, header_on: true, header_color: '', welcome_on: true, welcome_name: true, welcome_text: 'Welcome' };
 
 const COLOR_DEF = { brand: '#0b6b5f', brand2: '#0f8a79', side: '#0b2a2e', inc: '#0b7a4f', exp: '#c8372d', dbrand: '#2bb5a1', dbrand2: '#4cc9b6', dside: '#08181b', login_bg: '#0b6b5f' };
 
@@ -4135,7 +4135,7 @@ function sitePage() {
   return `<div id="s-err"></div>
   <p class="lead">Site Settings: yahan se site ka design, naam, colors, menu aur CSS badlein. Badlav sab users ko foran nazar aata hai, zip dobara upload karne ki zaroorat nahi. Neeche badalte hi preview nazar aata hai, <b>Save</b> karne par pakka ho jata hai.</p>
   <form data-form="siteSave" novalidate autocomplete="off">
-  ${sec('Names &amp; text', `<div class="grid g2">${txt('name', 'App name')}${txt('tag', 'Tagline (under the name)')}${txt('cur', 'Currency label', 'Rs, PKR, $ …')}${txt('login_title', 'Login page heading')}</div>${txt('login_text', 'Login page text')}`)}
+  ${sec('Names &amp; text', `<div class="grid g2">${txt('name', 'App name')}${txt('tag', 'Tagline (under the name)')}${txt('cur', 'Currency label', 'Rs, PKR, $ …')}${txt('login_title', 'Login page heading')}</div>${txt('login_text', 'Login page text')}<div class="grid g2"><div class="field"><label><input type="checkbox" name="header_on" ${c.header_on !== false ? 'checked' : ''}> Header On / Off</label></div><div class="field"><label>Header Color</label><input class="input" type="color" name="header_color" value="${isHex(c.header_color) ? c.header_color : '#ffffff'}"></div><div class="field"><label><input type="checkbox" name="welcome_on" ${c.welcome_on !== false ? 'checked' : ''}> Welcome Screen On / Off</label></div><div class="field"><label><input type="checkbox" name="welcome_name" ${c.welcome_name !== false ? 'checked' : ''}> Welcome Name On / Off</label></div>${txt('welcome_text', 'Welcome Screen text')}</div>`)}
   ${sec('Colors', `<div class="grid g3">${col('brand', 'Main color')}${col('brand2', 'Logo / highlight')}${col('side', 'Sidebar')}${col('inc', 'Income (IN)')}${col('exp', 'Expense (OUT)')}</div><span class="hint">Original colors wapis lene ke liye neeche “Reset to default” dabayein.</span>`)}
   ${sec('Look &amp; layout', `<div class="grid g2">
     <div class="field"><label>Font</label>${sel('font', [['system', 'Default (system)'], ['serif', 'Serif (Georgia)'], ['classic', 'Trebuchet'], ['arial', 'Arial'], ['mono', 'Monospace']], c.font)}</div>
@@ -4198,6 +4198,7 @@ function siteRead(form) {
   const fd = new FormData(form), g = (n) => String(fd.get(n) ?? '').trim(), c = cfgMerge(CFG);
   c.name = g('name') || CFG_DEF.name; c.tag = g('tag'); c.shop_name = g('shop_name').slice(0, 80); c.showroom_name = g('showroom_name').slice(0, 80); c.shop_logo = isImg(g('shop_logo')) ? g('shop_logo') : ''; c.showroom_logo = isImg(g('showroom_logo')) ? g('showroom_logo') : ''; c.cur = g('cur') || CFG_DEF.cur;
   c.login_title = g('login_title') || CFG_DEF.login_title; c.login_text = g('login_text') || CFG_DEF.login_text;
+  c.header_on = fd.has('header_on'); c.header_color = isHex(g('header_color')) ? g('header_color') : ''; c.welcome_on = fd.has('welcome_on'); c.welcome_name = fd.has('welcome_name'); c.welcome_text = g('welcome_text').slice(0, 100) || 'Welcome';
   for (const k of Object.keys(COLOR_DEF)) { const x = g(k).toLowerCase(); c[k] = isHex(x) && x !== COLOR_DEF[k] ? x : ''; }
   c.font = Object.prototype.hasOwnProperty.call(FONTS, g('font')) ? g('font') : 'system';
   c.theme = ['light', 'dark'].includes(g('theme')) ? g('theme') : 'auto';
