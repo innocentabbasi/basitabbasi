@@ -4126,7 +4126,7 @@ function settingsPage() {
     `, 'export excel workbook download all data')}
     ${section('Clear All Data', `
       <p class="muted">Delete this account's accounting records only. Login, profile, settings and app configuration will remain.</p>
-      <button class="btn danger" data-act="hk-clear-all">Clear All Data</button>
+      ${can('delete') ? '<button class="btn danger" data-act="hk-clear-all">Clear All Data</button>' : '<p class="hint">Delete permission from your administrator is required.</p>'}
     `, 'clear delete remove entries loans cars payments recycle bin')}
     ${section('About', `
       <p><b>Hisab Kitab</b></p><p class="muted">Version 2.0</p>
@@ -4220,6 +4220,7 @@ Object.assign(ACTIONS, {
   },
   async 'confirm-clear-all'() {
     if (!navigator.onLine) throw new Error('Clear All Data requires an internet connection. Please connect and try again.');
+    if (!can('delete')) throw new Error('Your account does not have permission to clear data.');
     const uid = S.user.id;
     const tasks = [
       ['partner_profit_paid', q => q.eq('user_id', uid)],
@@ -4229,7 +4230,6 @@ Object.assign(ACTIONS, {
       ['partner_investments', q => q.eq('user_id', uid)],
       ['transactions', q => q.eq('user_id', uid)],
       ['categories', q => q.eq('user_id', uid).eq('is_system', false)],
-      ['activity_log', q => q.eq('user_id', uid)],
     ];
     for (const [table, filter] of tasks) {
       let query = sb.from(table).delete();
