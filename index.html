@@ -4577,8 +4577,9 @@ document.addEventListener('keydown', e => {
 }, true);
 
 Object.assign(ACTIONS, {
-'restore-backup'() { $('#backup-file')?.click(); },
+'restore-backup'() { if (!isAdmin()) throw new Error('Admin access only.'); $('#backup-file')?.click(); },
 async 'restore-backup-confirm'() {
+    if (!isAdmin()) throw new Error('Admin access only.');
     const o = S.ui.restoreDraft;
     if (!o || o.app !== 'hisab-kitab') throw new Error('Backup file is not valid.');
     const uid = S.user.id;
@@ -4621,6 +4622,7 @@ backup() {
 
 document.addEventListener('change', async (e) => {
   if (e.target?.id !== 'backup-file') return;
+  if (!isAdmin()) { toast('Admin access only.', 'error'); return; }
   const file = e.target.files?.[0]; if (!file) return;
   try {
     const o = JSON.parse(await file.text());
