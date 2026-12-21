@@ -439,6 +439,7 @@ html[data-side="slim"] .nav a .codebtn { display: none; }
 </style>
 
 <style id="hk-modern-settings">
+ .backdrop[data-pin-required="1"]{z-index:100001}
 .settings-tools{display:flex;flex-direction:column;gap:6px;margin:0 0 16px}
 .settings-tools input{max-width:520px;min-height:46px}
 .settings-grid .settings-card{transition:transform .18s ease,box-shadow .18s ease;border-radius:18px}
@@ -1719,7 +1720,7 @@ theme() {
     applyTheme();
     renderApp();
   },
-async logout() { await sb.auth.signOut(); },
+async logout() { S.ui.pinPassed = false; await sb.auth.signOut(); },
 retry() { loadAll(); },
 'close-modal'() { closeModal(); },
 'modal-bg'() { /* handled in click listener */ },
@@ -4239,6 +4240,7 @@ Object.assign(ACTIONS, {
     }
     localStorage.removeItem('hk-pending-txns-'+uid);
     localStorage.removeItem('hk-last-sync-'+uid);
+    if (typeof hkCacheClear === 'function') await hkCacheClear();
     S.txns=[]; S.rows=[]; S.cars=[]; S.carPay=[]; S.invHist=[]; S.payments=[]; S.invest=[];
     S.bin={txns:[],cars:[],inv:[],pay:[],cpay:[]};
     S.cats=(S.cats||[]).filter(c=>c.is_system);
