@@ -1228,6 +1228,8 @@ async function loadAll() {
 }
 window.hkReconnect = () => loadAll();
 
+const ADMIN_RECOVERY_EMAIL = 'cricketupdate424@gmail.com';
+
 function renderLogin(msg = '') {
   S.user = null;
   $('#app').innerHTML = `
@@ -1248,10 +1250,34 @@ function renderLogin(msg = '') {
         <div class="field"><label for="l-email">Username or email</label><input class="input" id="l-email" name="email" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required></div>
         <div class="field"><label for="l-pass">Password</label><input class="input" id="l-pass" name="password" type="password" autocomplete="current-password" required></div>
         <button class="btn primary" style="width:100%;margin-top:6px" type="submit">Sign in</button>
-        <p class="hint" style="margin-top:16px">Forgot your password? Ask the admin to reset it for you.</p>
+        <p class="hint" style="margin-top:16px">Forgot your password? Contact Admin.</p>
+        <button class="btn" id="admin-forgot" data-act="admin-forgot-password" type="button" hidden style="width:100%;margin-top:8px">Admin: Forgot Password?</button>
+        <p class="hint" id="admin-forgot-msg" aria-live="polite" style="margin-top:8px"></p>
       </form>
     </div>
   </div>`;
+  const emailInput = $('#l-email');
+  const adminLink = $('#admin-forgot');
+  if (emailInput && adminLink) {
+    const syncAdminLink = () => { adminLink.hidden = emailInput.value.trim().toLowerCase() !== ADMIN_RECOVERY_EMAIL; };
+    emailInput.addEventListener('input', syncAdminLink);
+    syncAdminLink();
+  }
+}
+
+function renderPasswordRecovery(message = '') {
+  S.ui.passwordRecovery = true;
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-form" style="width:100%;max-width:480px;margin:auto">
+      <form class="login-card" data-form="password-recovery" novalidate>
+        <h1>Set a new password</h1>
+        <p class="muted">Enter and confirm your new Admin password.</p>
+        ${message ? `<div class="err">${esc(message)}</div>` : '<div id="recovery-msg"></div>'}
+        <div class="field"><label for="recovery-pass">New password</label><input class="input" id="recovery-pass" name="password" type="password" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label for="recovery-confirm">Confirm new password</label><input class="input" id="recovery-confirm" name="confirm" type="password" minlength="8" autocomplete="new-password" required></div>
+        <button class="btn primary" style="width:100%" type="submit">Update password</button>
+      </form>
+    </div></div>`;
 }
 
 function renderBlocked(message = '') {
@@ -1812,8 +1838,42 @@ async 'confirm-site-reset'() {
 'hide-amt'() { HIDE = !HIDE; try { localStorage.setItem('hk-hide', HIDE ? '1' : '0'); } catch { /* ignore */ } applyCfg(CFG); renderApp(); },
 });
 
+Object.assign(ACTIONS, {
+  async 'admin-forgot-password'() {
+    const link = $('#admin-forgot');
+    const status = $('#admin-forgot-msg');
+    if (!link || link.hidden) return;
+    link.disabled = true;
+    if (status) status.textContent = 'Sending reset email…';
+    const { error } = await sb.auth.resetPasswordForEmail(ADMIN_RECOVERY_EMAIL);
+    link.disabled = false;
+    if (status) status.textContent = error
+      ? 'Email could not be sent. Please check Supabase email/SMTP settings.'
+      : 'If email delivery is enabled, a password reset link has been sent to the Admin email.';
+    if (error) console.warn('Admin password reset request failed:', error.message);
+  },
+});
+
 Object.assign(FORMS, {
-async login(form) {
+  async 'password-recovery'(form) {
+    const fd = new FormData(form);
+    const password = String(fd.get('password') || '');
+    const confirm = String(fd.get('confirm') || '');
+    if (password.length < 8) { showErr('recovery-msg', 'Password must be at least 8 characters.'); return; }
+    if (password !== confirm) { showErr('recovery-msg', 'Passwords do not match.'); return; }
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) {
+      btn.disabled = false;
+      showErr('recovery-msg', error.message || 'Password could not be updated.');
+      return;
+    }
+    S.ui.passwordRecovery = false;
+    await sb.auth.signOut();
+    renderLogin('Admin password updated. Please sign in with your new password.');
+  },
+  async login(form) {
     const fd = new FormData(form);
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
@@ -2073,7 +2133,11 @@ Object.assign(ACTIONS, {
 <script type="text/plain" id="src-boot">
 /* boot */
 sb.auth.onAuthStateChange((event) => {
+  if (event === 'PASSWORD_RECOVERY') {
+    setTimeout(() => renderPasswordRecovery(), 0);
+  }
   if (event === 'SIGNED_OUT') {
+    S.ui.passwordRecovery = false;
     hkCacheClear();
     setTimeout(() => {
       S.user = null; S.profile = null; S.cats = []; S.txns = []; S.rows = []; S.cars = []; S.invest = []; S.invHist = []; S.payments = []; S.carPay = []; S.bin = { txns: [], cars: [], inv: [], pay: [], cpay: [] }; S.activity = null; DM.rows = null; DM.counts = {}; S.invErr = ''; S.payErr = ''; S.bizErr = '';
@@ -2092,6 +2156,10 @@ sb.auth.onAuthStateChange((event) => {
   await loadCfg();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (S.user && S.profile && !store.get('hk-theme')) renderApp(); });
   let { data: { session } } = await sb.auth.getSession();
+  if (S.ui.passwordRecovery || /(?:#|&)type=recovery(?:&|$)/.test(location.hash)) {
+    renderPasswordRecovery();
+    return;
+  }
   if (!session) session = hkStoredSession(); // offline: token may be expired, saved login is still used
   if (!session) return renderLogin();
   S.user = session.user;
