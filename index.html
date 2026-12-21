@@ -1152,6 +1152,10 @@ async function loadAll() {
     if (p.error) throw p.error;
     if (c.error) throw c.error;
     S.profile = p.data;
+    if (S.profile?.access_until && L.todayStr() > S.profile.access_until) {
+      S.profile.approved = false;
+      return renderBlocked('Your access expired on ' + S.profile.access_until + '. Please contact the admin.');
+    }
     S.cats = c.data || [];
     S.txns = t.filter((x) => !x.deleted_at);
     S.bin.txns = t.filter((x) => !!x.deleted_at);
@@ -1248,10 +1252,10 @@ function renderLogin(msg = '') {
   </div>`;
 }
 
-function renderBlocked() {
+function renderBlocked(message = '') {
   $('#app').innerHTML = `<div class="boot"><div class="card" style="padding:28px;max-width:440px;text-align:center">
-    <h2>Account not active</h2>
-    <p class="muted">This account has not been activated (or was deactivated) by the admin. Please contact the admin.</p>
+    <h2>${message ? 'Access expired' : 'Account not active'}</h2>
+    <p class="muted">${esc(message || 'This account has not been activated (or was deactivated) by the admin. Please contact the admin.')}</p>
     <button class="btn primary" data-act="logout">Sign out</button></div></div>`;
 }
 
@@ -3723,6 +3727,7 @@ function adminPage() {
     <td class="num">${u.entries}</td>
     <td class="muted hide-sm">${u.last_sign_in_at ? fmtDate(u.last_sign_in_at.slice(0, 10)) : 'Never'}</td>
     <td class="act">${u.id === S.user.id ? '<span class="muted hint">you</span>' : `
+      <button class="btn sm" data-act="adm-pin" data-id="${u.id}" data-name="${esc(u.full_name || u.email)}">Change PIN</button>
       <button class="btn sm" data-act="adm-reset" data-id="${u.id}" data-name="${esc(u.full_name || u.email)}">${ico('key')} Change password</button>
       <button class="btn sm" data-act="adm-access" data-id="${u.id}" data-name="${esc(u.full_name || u.email)}">Access</button>
       <button class="btn sm" data-act="adm-toggle" data-id="${u.id}" data-active="${u.approved ? 0 : 1}">${u.approved ? 'Deactivate' : 'Activate'}</button>
@@ -3773,12 +3778,16 @@ Object.assign(ACTIONS, {
 'adm-access'(el) {
     const u = (S.admin.users || []).find((x) => x.id === el.dataset.id) || { id: el.dataset.id, access: 'full', perms: {} };
     modal(`<form data-form="adminAccess" data-id="${esc(u.id)}" novalidate>${modalHead('Access')}<div class="modal-b"><div id="a-err"></div>
-      <p style="margin-top:0">Access for <b>${esc(el.dataset.name)}</b>:</p>${permFields(u)}</div>
+      <p style="margin-top:0">Access for <b>${esc(el.dataset.name)}</b>:</p>${permFields(u)}
+      <div class="field" style="margin-top:14px"><label>Access Till Date</label><input class="input" type="date" name="access_until" value="${esc(u.access_until || '')}"><span class="hint">Khali chhorein to unlimited access.</span></div></div>
       <div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     syncPermBox($('#modal-root form'));
   },
 'gen-pass'() { $('#a-pass').value = genPassword(); },
-'adm-reset'(el) {
+'adm-pin'(el) {
+    modal(`<form data-form="adminPin" data-id="${el.dataset.id}" data-name="${esc(el.dataset.name)}" autocomplete="off">${modalHead('Change User PIN')}<div class="modal-b"><p>Set a new 4-digit PIN. The existing PIN is securely hashed and cannot be viewed.</p><div id="a-err"></div><div class="field"><label>New PIN - 4 digit</label><input class="input" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div></div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Save PIN</button></div></form>`);
+  },
+  'adm-reset'(el) {
     modal(`<form data-form="adminReset" data-id="${el.dataset.id}" data-name="${esc(el.dataset.name)}" novalidate autocomplete="off">${modalHead('Change password')}<div class="modal-b"><div id="a-err"></div>
       <p style="margin-top:0">Set a new password for <b>${esc(el.dataset.name)}</b>.</p>
       <div class="field"><label for="a-pass">New password <span class="hint">(at least 6 characters)</span></label><div style="display:flex;gap:8px"><input class="input" id="a-pass" name="password" value="${esc(genPassword())}"><button type="button" class="btn" data-act="gen-pass">Generate</button></div></div></div>
@@ -3818,6 +3827,16 @@ async 'copy-cred'() {
 });
 
 Object.assign(FORMS, {
+async adminPin(form) {
+    const pin = String(new FormData(form).get('pin') || '');
+    if (!/^[0-9]{4}$/.test(pin)) return showErr('a-err', 'PIN bilkul 4 digits ka hona chahiye.');
+    const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+    const salt = [...saltBytes].map(x => x.toString(16).padStart(2,'0')).join('');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+    const hash = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2,'0')).join('');
+    await adminCall({ action: 'set_user_pin', id: form.dataset.id, user_pin_hash: hash, user_pin_salt: salt });
+    closeModal(); toast('User PIN updated securely.');
+  },
 async adminCreate(form) {
     const fd = new FormData(form);
     const body = {
@@ -3854,10 +3873,12 @@ async adminCreate(form) {
     }
   },
 async adminAccess(form) {
-    const access = String(new FormData(form).get('access')) === 'cars_view' ? 'cars_view' : 'full';
+    const fd = new FormData(form);
+    const access = String(fd.get('access')) === 'cars_view' ? 'cars_view' : 'full';
     try {
       await adminCall({ action: 'set_access', id: form.dataset.id, access });
       await adminCall({ action: 'set_perms', id: form.dataset.id, perms: access === 'full' ? readPerms(form) : {} });
+      await adminCall({ action: 'set_access_until', id: form.dataset.id, access_until: String(fd.get('access_until') || '') || null });
       closeModal();
       S.admin.users = null;
       renderApp();
