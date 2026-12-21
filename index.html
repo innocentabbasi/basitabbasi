@@ -3741,7 +3741,7 @@ function permFields(u = {}) {
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
   return `<div class="field"><label for="a-access">Access type</label>
-    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>Full access (apna alag data)</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Diamond Car Zone – sirf dekhna (aap ka data)</option></select>
+    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>New Empty / Full Access (apna alag data)</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Diamond Car Zone – sirf dekhna (aap ka data)</option></select>
     <span class="hint">“Sirf dekhna” wala user aap ka poora Diamond Car Zone dekh sakta hai, lekin kuch badal nahi sakta aur baqi pages nahi dekh sakta.</span></div>
   <div id="perm-box">
     <div class="page-actions" style="margin:0 0 10px"><span class="hint">Jaldi set karein:</span>
