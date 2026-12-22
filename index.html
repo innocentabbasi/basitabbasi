@@ -5167,6 +5167,15 @@ async password(form) {
     } catch (e) {
       clearTimeout(timer);
       var c = null; try { c = await idbGet(key); } catch (e2) { /* ignore */ }
+      if (!c) {
+        try {
+          var tableFallback = await idbGet(hkTableCacheKey(cacheScope, hkTableFromUrl(url)));
+          if (Array.isArray(tableFallback)) {
+            var fallbackRows = hkShapeOfflineRows(tableFallback.filter(function (r) { return hkFilterMatch(r, url); }), url, h);
+            c = { status: 200, ct: 'application/json', cr: '', body: JSON.stringify(fallbackRows), t: Date.now() };
+          }
+        } catch (fallbackErr) { /* no usable table snapshot */ }
+      }
       if (!c) throw e;
       showOffline(c.t);
       var cachedBody = c.body;
