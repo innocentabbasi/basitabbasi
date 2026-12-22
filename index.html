@@ -4023,6 +4023,9 @@ function permSummary(u) {
   const allowedActions = PERM_KEYS.filter((k) => p[k] !== false).map((k) => PERM_LABEL[k]);
   let h = line(`Allowed pages: ${allowedPages.join(', ') || 'None'}`);
   h += line(`Allowed actions: ${allowedActions.join(', ') || 'View only'}`);
+  const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
+  const moduleNames = { exp_inc: 'Exp & Inc', loans: 'Loan', cars: 'Diamond Car Zone', categories: 'Categories' };
+  h += line('Data source: ' + Object.entries(moduleNames).map(([k, label]) => label + ' — ' + (ds[k] === 'admin_data' ? 'Admin Data (view only)' : 'New Data (own records)')).join(' · '));
   if (off.length) h += line(`Blocked actions: ${off.map((k) => PERM_LABEL[k]).join(', ')}`);
   if (p.home) h += line(`Pehla page: ${esc(routeName(p.home))}`);
   return h;
@@ -4101,7 +4104,7 @@ function adminPage() {
   <div class="grid g4" style="margin-bottom:18px">
     ${kpi('Total Users', String(us.length))}${kpi('Active Users', String(active), '', 'in')}${kpi('Total Entries', String(us.reduce((s, u) => s + u.entries, 0)))}${kpi('Last Sign-in', lastSignIn ? esc(new Date(lastSignIn).toLocaleString()) : 'Never')}
   </div>
-  <p class="lead">Har dost ka alag login hota hai. <b>Access</b> button se aap tay karte hain ke kis ko kya kya milega: add / edit / delete / export, kaun se pages dikhen, aur login ke baad kaunsa page khule. “Full access” user sirf apna data dekhta hai; “Diamond Car Zone – sirf dekhna” user aap ka Diamond Car Zone dekhta hai. Koi khud sign up nahi kar sakta, account aap yahan banate hain.</p>
+  <p class="lead">Har user ka alag login hota hai. <b>Access</b> mein har module ke liye Admin Data (sirf dekhna) ya New Data (apna alag data) select karein. Add / Edit / Delete permissions aur visible pages bhi yahin set hote hain. Admin Data ki read-only pabandi database par bhi lagu hoti hai.</p>
   <div class="page-actions"><button class="btn primary" data-act="adm-create">${ico('plus')} Create user</button></div>
   <section class="card"><div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>User</th><th>Role</th><th>Status</th><th class="num">Entries</th><th class="hide-sm">Last sign-in</th><th></th></tr></thead>
