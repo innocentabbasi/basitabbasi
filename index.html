@@ -1269,6 +1269,9 @@ async function loadAll() {
     routeFromHash();
     renderApp();
     showWelcomeScreen();
+    hkRestQueueRead().then(function (q) {
+      if (q.length) { showOffline(Date.now()); barEl().textContent = q.length + ' offline changes are waiting to sync. Keep internet connected; the app will retry automatically.'; }
+    }).catch(function () {});
     window.hkMaybePinGate?.();
     const conflict = queued.find((x) => x.conflict && !x.prompted);
     if (conflict) {
@@ -5073,6 +5076,7 @@ async password(form) {
     } catch (e) { /* ignore */ }
     showOffline(Date.now());
     var b = barEl(); b.textContent = 'Aap OFFLINE hain - Aakhri successful sync: ' + (last || 'maloom nahi') + '. ' + pendingCount() + ' entries sync hona baqi hain.';
+    hkRestQueueRead().then(function (q) { if (!navigator.onLine) b.textContent = 'Aap OFFLINE hain - Aakhri successful sync: ' + (last || 'maloom nahi') + '. ' + (pendingCount() + q.length) + ' changes sync hona baqi hain.'; }).catch(function () {});
   });
   window.hkSetOfflineStatus = function () { showOffline(Date.now()); };
   window.addEventListener('online', function () {
