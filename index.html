@@ -1072,8 +1072,9 @@ const canEdit = () => !isViewer() && can('edit');
 const PERM_KEYS = ['add', 'edit', 'delete', 'export'];
 
 const userPerms = () => (S.profile && S.profile.perms && typeof S.profile.perms === 'object' ? S.profile.perms : {});
-const moduleForRoute = { transactions: 'exp_inc', loans: 'loans', cars: 'cars', abdulwahab: 'cars', categories: 'categories' };
+const moduleForRoute = { transactions: 'exp_inc', loans: 'loans', cars: 'cars', abdulwahab: 'abdulwahab', categories: 'categories' };
 const moduleDataSource = (module) => {
+  if (module === 'abdulwahab') return 'admin_data';
   const ds = userPerms().data_sources || {};
   if (module === 'cars' && isViewer() && ds.cars == null) return 'admin_data';
   return ds[module] === 'admin_data' ? 'admin_data' : 'new_data';
@@ -1227,7 +1228,6 @@ const APP_ICON_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAM
 async function loadAll() {
   const loadingName = S.profile?.full_name || S.user?.user_metadata?.full_name || CFG.name || S.user?.email || 'User';
   const welcomeLogo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder"><span>BA</span></div>`;
-  S.ui.welcomeShown = false;
   $('#app').innerHTML = `<div class="boot" style="min-height:100vh;display:grid;place-items:center;gap:14px;padding:24px">
     <div style="display:grid;justify-items:center;gap:14px;text-align:center">
       <img src="${APP_ICON_DATA}" alt="Business Manager app icon" class="hk-loading-icon">
@@ -1298,7 +1298,6 @@ async function loadAll() {
     if (!S.ui.summaryStart) S.ui.summaryStart = store.get('hk-start') || '';
     routeFromHash();
     renderApp();
-    showWelcomeScreen();
     hkRestQueueRead().then(function (q) {
       if (q.length) { showOffline(Date.now()); barEl().textContent = q.length + ' offline changes are waiting to sync. Keep internet connected; the app will retry automatically.'; }
     }).catch(function () {});
@@ -1330,7 +1329,7 @@ async function loadAll() {
           }
         }
       } catch { /* ignore damaged local queue */ }
-      enrich(); routeFromHash(); renderApp(); showWelcomeScreen();
+      enrich(); routeFromHash(); renderApp();
       window.hkSetOfflineStatus?.(); window.hkMaybePinGate?.();
       console.warn('Opened using last-known offline snapshot:', e);
       return;
@@ -1467,16 +1466,6 @@ function shell(content) {
       ${bnav}
     </div>
   </div>`;
-}
-
-function showWelcomeScreen() {
-  if (S.ui.welcomeShown || CFG.welcome_on === false || !S.user || !S.profile) return;
-  S.ui.welcomeShown = true;
-  const el = document.createElement('div');
-  el.className = 'hk-welcome';
-  el.innerHTML = `<div class="hk-welcome-inner"><img class="hk-welcome-app-icon" src="${APP_ICON_DATA}" alt="Business Manager app icon"><div class="hk-welcome-kicker">BUSINESS MANAGER</div><h1>${esc(CFG.welcome_text || 'Welcome')}${CFG.welcome_name !== false ? ' ' + esc(S.profile?.full_name || '') : ''}</h1><div class="hk-welcome-subtitle">Your business, beautifully organised.</div></div>`;
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 2600);
 }
 
 function renderApp() {
@@ -4040,6 +4029,7 @@ function permSummary(u) {
   const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
   const moduleNames = { exp_inc: 'Exp & Inc', loans: 'Loan', cars: 'Diamond Car Zone', categories: 'Categories' };
   h += line('Data source: ' + Object.entries(moduleNames).map(([k, label]) => label + ' — ' + (ds[k] === 'admin_data' ? 'Admin Data (view only)' : 'New Data (own records)')).join(' · '));
+  if (p.abdulwahab === true) h += line('Abdul Wahab — Admin Data (View Only); Diamond Car Zone access is separate.');
   if (p.home) h += line(`Pehla page: ${esc(routeName(p.home))}`);
   return h;
 }
@@ -4059,7 +4049,7 @@ function permFields(u = {}) {
     <div class="perm-pages">${pages.map((x) => {
       const enabled = x.id === 'abdulwahab' ? p.abdulwahab === true : (!hide.includes(x.id) && !(isNew && !['summary','transactions','loans','settings'].includes(x.id)));
       const key = dataKeys[x.id];
-      return `<div class="perm-row"><label class="perm-pg perm-page-toggle"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label><div class="perm-controls">${key ? sourceField(key) : x.id === 'abdulwahab' ? '<small class="muted">Admin/New Data mode Diamond Car Zone ke sath shared hai</small>' : '<small class="muted">Page access only</small>'}</div></div>`;
+      return `<div class="perm-row"><label class="perm-pg perm-page-toggle"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label><div class="perm-controls">${key ? sourceField(key) : x.id === 'abdulwahab' ? '<small class="muted">Admin Data — View Only. Add, Edit aur Delete allowed nahi.</small>' : '<small class="muted">Page access only</small>'}</div></div>`;
     }).join('')}</div>
     <div class="hint" style="margin-top:12px">New Data = user apna data add, edit aur delete kar sakta hai. Admin View = sirf Admin ka data dekh sakta hai; koi change nahi kar sakta. Summary, Recycle Bin aur Settings jaise pages ka apna alag data source nahi hota.</div>
     <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
