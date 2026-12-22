@@ -14,9 +14,9 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Hisab Kitab">
+  <meta name="apple-mobile-web-app-title" content="Business Manager">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Hisab Kitab – Money Tracker</title>
+  <title>Business Manager – Money Tracker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b6b5f'/%3E%3Cpath d='M9 21l5-6 4 3 6-8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -979,6 +979,7 @@ const ROUTES = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid', title: 'Dashboard' },
   { id: 'summary', label: 'Summary', icon: 'chart', title: 'Financial Summary' },
   { id: 'transactions', label: 'Exp & Inc', icon: 'ledger', title: 'Total Expenditure / Income' },
+  { id: 'abdulwahab', label: 'Abdul Wahab', icon: 'car', title: 'Abdul Wahab', admin: true },
   { id: 'loans', label: 'Loan Received & Return', icon: 'swap', title: 'Loan Received & Return' },
   { id: 'cars', label: 'Diamond Car Zone', icon: 'car', title: 'Diamond Car Zone' },
   { id: 'categories', label: 'Categories', icon: 'tag', title: 'Categories' },
@@ -1092,7 +1093,8 @@ const KEEP = ['settings', 'admin', 'site'];
 
 const visibleRoutes = () => orderedRoutes().filter((x) =>
   x.id === 'dashboard' ||
-  ((!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69')) &&
+  ((x.id === 'abdulwahab' ? S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69' : (!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69'))) &&
+   !(x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69') &&
    !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
    !(permHidden(x.id) && x.id !== 'dashboard') &&
    (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))
@@ -1210,9 +1212,11 @@ async function hkSyncPendingTxns({refresh=false}={}) {
 async function loadAll() {
   const loadingName = S.profile?.full_name || S.user?.user_metadata?.full_name || CFG.name || S.user?.email || 'User';
   const welcomeLogo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder"><span>BA</span></div>`;
-  S.ui.welcomeShown = true;
-  $('#app').innerHTML = `<div class="boot" style="min-height:100vh;display:grid;place-items:center;gap:14px">
-    <div style="display:grid;justify-items:center;gap:14px">
+  S.ui.welcomeShown = false;
+  $('#app').innerHTML = `<div class="boot" style="min-height:100vh;display:grid;place-items:center;gap:14px;padding:24px">
+    <div style="display:grid;justify-items:center;gap:14px;text-align:center">
+      <img src="icons/icon-192.png" alt="BA logo" style="width:76px;height:76px;object-fit:contain;border-radius:18px">
+      <h1 id="hk-loading-title" style="font-size:clamp(22px,5vw,30px);margin:0">${esc(CFG.welcome_text || 'Welcome')}${CFG.welcome_name !== false ? ', ' + esc(loadingName) : ''}</h1>
       <div class="spinner"></div>
       <div style="font-size:16px;font-weight:600;color:var(--muted)">Loading...</div>
     </div>
@@ -1231,6 +1235,16 @@ async function loadAll() {
     if (p.error) throw p.error;
     if (c.error) throw c.error;
     S.profile = p.data;
+    if (S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69' && S.ui.abdulwahabCodeLoadedFor !== S.user.id) {
+      let customPage = K.CODE?.rows?.abdulwahab || null;
+      if (!customPage?.code) {
+        try { const customResult = await sb.from('page_code').select('code,version').eq('page_id', 'abdulwahab').maybeSingle(); if (!customResult.error) customPage = customResult.data; } catch (customErr) { console.warn('Abdul Wahab page code unavailable', customErr); }
+      }
+      if (customPage?.code) {
+        try { K.CODE.compile('abdulwahab', customPage.code)(K); K.CODE.current.abdulwahab = customPage.code; K.CODE.info.abdulwahab = { from: 'db', version: customPage.version || 1 }; S.ui.abdulwahabCodeLoadedFor = S.user.id; }
+        catch (customErr) { console.error('Abdul Wahab custom page code failed', customErr); }
+      }
+    }
     const loadingTitle = $('#hk-loading-title');
     if (loadingTitle) loadingTitle.textContent = (CFG.welcome_text || 'Welcome') + (CFG.welcome_name !== false ? ', ' + (S.profile?.full_name || loadingName) : '');
     if (S.profile?.access_until && L.todayStr() > S.profile.access_until) {
@@ -1368,7 +1382,7 @@ function renderSignup(message = '') {
     <div class="login"><div class="login-form" style="width:100%">
       <form class="login-card" data-form="signup" novalidate>
         <h1>Create New Account</h1>
-        <p class="muted" style="margin:4px 0 20px">Create your own private Hisab Kitab account.</p>
+        <p class="muted" style="margin:4px 0 20px">Create your own private Business Manager account.</p>
         ${message ? `<div class="err">${esc(message)}</div>` : '<div id="signup-err"></div>'}
         <div class="field"><label for="su-name">Full Name</label><input class="input" id="su-name" name="full_name" type="text" maxlength="80" autocomplete="name" required></div>
         <div class="field"><label for="su-user">Create Username / ID</label><input class="input" id="su-user" name="username" type="text" minlength="2" maxlength="24" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="e.g. ali.abbasi" required><div class="hint">Use this ID and your password to sign in later.</div></div>
@@ -1465,7 +1479,7 @@ function renderApp() {
   const views = {
     dashboard: dashboardPage, summary: summaryPage, transactions: transactionsPage,
     cars: carsPage, loans: loansPage, categories: categoriesPage, admin: adminPage, data: dmPage, site: sitePage, settings: settingsPage,
-    bin: binPage, activity: activityPage,
+    bin: binPage, activity: activityPage, abdulwahab: carsPage,
   };
   const scrollY = window.scrollY;
   let body;
@@ -1688,7 +1702,7 @@ function exportPage(key) {
 
 const ACTIONS = {};
 
-const CFG_DEF = { name: 'Hisab Kitab', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false, dashboard: { total_balance: true, pending_loans: true, cars_stock: true, recent_activity: true, add_expense: true, add_loan: true, add_car: true, labels: {} }, header_on: true, header_color: '', welcome_on: true, welcome_name: true, welcome_text: 'Welcome' };
+const CFG_DEF = { name: 'Business Manager', tag: 'Money Tracker', shop_name: '', showroom_name: '', shop_logo: '', showroom_logo: '', cur: 'Rs', login_title: 'Your income, expenses & loans in one place.', login_text: 'Every rupee categorised, every month summarised, every loan tracked person by person.', brand: '', brand2: '', side: '', inc: '', exp: '', font: 'system', size: 100, radius: 14, side_w: 248, density: 'normal', shadow: true, theme: 'auto', menu: {}, order: [], css: '', feat: {}, numfmt: 'intl', curpos: 'before', dec: 'auto', datefmt: 'text', idle: 0, logo: '', login_img: '', login_bg: '', words: {}, home: '', summary_start: 'first', fy: 1, bnav: true, side_style: 'left', sum_order: ['totals', 'loans', 'monthly', 'chart_month', 'chart_cat'], sum_hide: [], sum_months: 13, btn_style: 'default', card_style: 'default', bg_pattern: 'none', tbl_cols_off: [], tbl_rows: 'none', tbl_sticky: false, tbl_sort: 'newest', anim_off: false, dashboard: { total_balance: true, pending_loans: true, cars_stock: true, recent_activity: true, add_expense: true, add_loan: true, add_car: true, labels: {} }, header_on: true, header_color: '', welcome_on: true, welcome_name: true, welcome_text: 'Welcome' };
 
 const COLOR_DEF = { brand: '#0b6b5f', brand2: '#0f8a79', side: '#0b2a2e', inc: '#0b7a4f', exp: '#c8372d', dbrand: '#2bb5a1', dbrand2: '#4cc9b6', dside: '#08181b', login_bg: '#0b6b5f' };
 
@@ -1944,7 +1958,7 @@ async 'install-app'() {
       try { await ev.userChoice; } catch { /* ignore */ }
       return;
     }
-    modal(`${modalHead('Install Hisab Kitab on your phone')}<div class="modal-b">${installSteps()}</div><div class="modal-f"><button class="btn primary" data-act="close-modal">Got it</button></div>`);
+    modal(`${modalHead('Install Business Manager on your phone')}<div class="modal-b">${installSteps()}</div><div class="modal-f"><button class="btn primary" data-act="close-modal">Got it</button></div>`);
   },
 async 'confirm-dm-del'(el) {
     const q = sb.from(DM.t);
@@ -4573,7 +4587,7 @@ Object.assign(ACTIONS, {
 async 'all-code-save'() {
     if (!isAdmin()) throw new Error('Admin access only.');
     const code = $('#all-code')?.value || '';
-    if (!code.trim() || !code.includes('src-core') || !code.includes('src-manifest')) throw new Error('This does not look like a complete Hisab Kitab index.html file.');
+    if (!code.trim() || !code.includes('src-core') || !code.includes('src-manifest')) throw new Error('This does not look like a complete Business Manager index.html file.');
     const { error } = await sb.from('app_settings').upsert({ key: 'all_code_draft', value: { code, saved_at: new Date().toISOString(), saved_by: S.profile?.full_name || '' } });
     if (error) throw error;
     toast('All Code draft database mein save ho gaya. Live website abhi change nahi hui.');
@@ -4693,7 +4707,7 @@ function settingsPage() {
       ${(!isViewer() && can('delete')) ? '<button class="btn danger" data-act="hk-clear-all">Clear All Data</button>' : '<p class="hint">Admin / delete permission is required.</p>'}
     `, 'clear delete remove entries loans cars payments recycle bin')}
     ${section('About', `
-      <p><b>Hisab Kitab</b></p><p class="muted">Version 2.0</p>
+      <p><b>Business Manager</b></p><p class="muted">Version 2.0</p>
       <p>Help &amp; Support: Contact your app administrator.</p>
     `, 'about app name version help support')}
     ${section('Sync Status', `
@@ -4711,7 +4725,7 @@ function settingsPage() {
       <p class="hint">Restore existing entries ko delete nahi karta; backup ke IDs wali entries update hongi aur missing entries add hongi.</p>
     `, 'backup restore json') : ''}
     ${feat('install') ? section('Mobile App', `
-      <p class="muted">Install Hisab Kitab on your phone.</p>
+      <p class="muted">Install Business Manager on your phone.</p>
       ${isStandalone() ? '<div class="ok-box">App is installed on this device.</div>' : '<button class="btn primary" data-act="install-app">Install app</button>'}
       ${installSteps()}
     `, 'mobile install app') : ''}
@@ -4909,7 +4923,7 @@ document.addEventListener('change', async (e) => {
   const file = e.target.files?.[0]; if (!file) return;
   try {
     const o = JSON.parse(await file.text());
-    if (!o || o.app !== 'hisab-kitab' || !Array.isArray(o.transactions) || !Array.isArray(o.categories)) throw new Error('This is not a valid Hisab Kitab backup.');
+    if (!o || o.app !== 'hisab-kitab' || !Array.isArray(o.transactions) || !Array.isArray(o.categories)) throw new Error('This is not a valid Business Manager backup.');
     S.ui.restoreDraft = o;
     const count = ['categories','transactions','car_deals','car_payments','partner_invest_log','partner_profit_paid'].reduce((n,k)=>n+(Array.isArray(o[k])?o[k].length:0),0);
     confirmModal('Restore Backup?', 'Backup mein ' + count + ' records hain. Ye aapke current data ko clear nahi karega; matching IDs update aur baqi add karega. Kya restore karna hai?', 'restore-backup-confirm');
@@ -5202,6 +5216,7 @@ async password(form) {
     var ctl = null, timer = 0, opts = init;
     if (!init.signal && typeof AbortController !== 'undefined') { ctl = new AbortController(); timer = setTimeout(function () { ctl.abort(); }, 15000); opts = Object.assign({}, init, { signal: ctl.signal }); }
     try {
+      if (!navigator.onLine) throw new Error('Offline: using saved app data.');
       var res = await fetch(input, opts);
       clearTimeout(timer);
       if (res.ok) {
@@ -5278,6 +5293,7 @@ async password(form) {
 
   async function start() {
     var manifest = JSON.parse(src('manifest'));
+    manifest.abdulwahab = manifest.cars;
     var rows = await getRows();
     var core = src('core'), boot = src('boot'), editor = src('editor');
     var defaults = {}; PAGES.forEach(function (p) { defaults[p] = src('page-' + p); });
