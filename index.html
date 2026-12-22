@@ -1092,7 +1092,7 @@ const KEEP = ['settings', 'admin', 'site'];
 
 const visibleRoutes = () => orderedRoutes().filter((x) =>
   x.id === 'dashboard' ||
-  ((!x.admin || isAdmin()) &&
+  ((!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69')) &&
    !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
    !(permHidden(x.id) && x.id !== 'dashboard') &&
    (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))
@@ -1346,6 +1346,7 @@ function renderLogin(msg = '') {
         <div class="field"><label for="l-email">Username or email</label><input class="input" id="l-email" name="email" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required></div>
         <div class="field"><label for="l-pass">Password</label><input class="input" id="l-pass" name="password" type="password" autocomplete="current-password" required></div>
         <button class="btn primary" style="width:100%;margin-top:6px" type="submit">Sign in</button>
+        <button class="btn" data-act="show-signup" type="button" style="width:100%;margin-top:10px">Create New Account</button>
         <p class="hint" style="margin-top:16px">Forgot your password? Contact Admin.</p>
         <button class="btn" id="admin-forgot" data-act="admin-forgot-password" type="button" hidden style="width:100%;margin-top:8px">Admin: Forgot Password?</button>
         <p class="hint" id="admin-forgot-msg" aria-live="polite" style="margin-top:8px"></p>
@@ -1359,6 +1360,24 @@ function renderLogin(msg = '') {
     emailInput.addEventListener('input', syncAdminLink);
     syncAdminLink();
   }
+}
+
+function renderSignup(message = '') {
+  S.user = null;
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-form" style="width:100%">
+      <form class="login-card" data-form="signup" novalidate>
+        <h1>Create New Account</h1>
+        <p class="muted" style="margin:4px 0 20px">Create your own private Hisab Kitab account.</p>
+        ${message ? `<div class="err">${esc(message)}</div>` : '<div id="signup-err"></div>'}
+        <div class="field"><label for="su-name">Full Name</label><input class="input" id="su-name" name="full_name" type="text" maxlength="80" autocomplete="name" required></div>
+        <div class="field"><label for="su-user">Create Username / ID</label><input class="input" id="su-user" name="username" type="text" minlength="2" maxlength="24" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="e.g. ali.abbasi" required><div class="hint">Use this ID and your password to sign in later.</div></div>
+        <div class="field"><label for="su-pass">Password</label><input class="input" id="su-pass" name="password" type="password" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label for="su-pass2">Confirm Password</label><input class="input" id="su-pass2" name="confirm_password" type="password" minlength="8" autocomplete="new-password" required></div>
+        <button class="btn primary" style="width:100%" type="submit">Create Account</button>
+        <button class="btn" data-act="back-login" type="button" style="width:100%;margin-top:10px">Back to Sign in</button>
+      </form>
+    </div></div>`;
 }
 
 function renderPasswordRecovery(message = '') {
@@ -1907,6 +1926,8 @@ async logout() { S.ui.pinPassed = false; await sb.auth.signOut(); },
 retry() { loadAll(); },
 'close-modal'() { closeModal(); },
 'modal-bg'() { /* handled in click listener */ },
+'show-signup'() { renderSignup(); },
+'back-login'() { renderLogin(); },
 'sort-toggle'() { S.ui.newest = !S.ui.newest; S.ui.sortSet = true; renderApp(); },
 page(el) {
     const k = el.dataset.key;
@@ -1979,6 +2000,33 @@ Object.assign(FORMS, {
     S.ui.passwordRecovery = false;
     await sb.auth.signOut();
     renderLogin('Admin password updated. Please sign in with your new password.');
+  },
+  async signup(form) {
+    const fd = new FormData(form);
+    const btn = form.querySelector('button[type=submit]');
+    const fullName = String(fd.get('full_name') || '').trim();
+    const username = L.slugify(String(fd.get('username') || ''));
+    const password = String(fd.get('password') || '');
+    if (fullName.length < 2) return showErr('signup-err', 'Enter your full name.');
+    if (username.length < 2 || username.length > 24) return showErr('signup-err', 'Username must be 2–24 letters or numbers.');
+    if (!/^[a-z0-9._-]+$/.test(username)) return showErr('signup-err', 'Use only English letters, numbers, dot, underscore or hyphen in username.');
+    if (password.length < 8) return showErr('signup-err', 'Password must be at least 8 characters.');
+    if (password !== String(fd.get('confirm_password') || '')) return showErr('signup-err', 'Passwords do not match.');
+    btn.disabled = true;
+    const { data, error } = await sb.functions.invoke('public-signup', { body: { username, full_name: fullName, password } });
+    if (error || data?.error) {
+      let message = data?.error || error?.message || 'Account could not be created.';
+      if (error?.context?.json) { try { const body = await error.context.json(); if (body?.error) message = body.error; } catch {} }
+      btn.disabled = false;
+      return showErr('signup-err', message);
+    }
+    const { data: signed, error: signError } = await sb.auth.signInWithPassword({ email: username + LOGIN_DOMAIN, password });
+    if (signError || !signed?.user) {
+      btn.disabled = false;
+      return showErr('signup-err', 'Account created. Please return to Sign in and use your new username and password.');
+    }
+    S.user = signed.user;
+    await loadAll();
   },
   async login(form) {
     const fd = new FormData(form);
