@@ -5157,7 +5157,7 @@ async password(form) {
       var res = await fetch(input, opts);
       clearTimeout(timer);
       if (res.ok) {
-        if (offlineShown) hideBar();
+        if (offlineShown) hkRestQueueRead().then(function (q) { if (navigator.onLine && !q.length && !pendingCount()) hideBar(); }).catch(function () {});
         res.clone().text().then(function (body) {
           idbPut(key, { status: res.status, ct: res.headers.get('content-type') || 'application/json', cr: res.headers.get('content-range') || '', body: body, t: Date.now() }).catch(function () {});
           try { var tableRows = JSON.parse(body); if (Array.isArray(tableRows)) hkStoreTableRows(url, cacheScope, tableRows).catch(function () {}); } catch (e) {}
