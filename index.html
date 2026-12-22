@@ -1078,7 +1078,6 @@ const canModule = (module, action) => isAdmin() || moduleDataSource(module) !== 
 const can = (k) => isAdmin() || !(moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data');
 
 const permHidden = (id) => !isAdmin() && Array.isArray(userPerms().hide) && userPerms().hide.includes(id);
-const permCardHidden = () => false;
 
 const PERM_ACTS = {
   add: /^(add-entry|cat-quick-add|car-add|loan-add|inv-add|pay-add|cpay-add|cat-add)$/,
@@ -2408,12 +2407,12 @@ function dashboardPage() {
   <section class="dash-section">
     <div class="dash-section-head"><div><span class="dash-eyebrow">AT A GLANCE</span><h3>Business Summary</h3></div></div>
     <div class="dash-kpis">
-      ${dash.total_balance !== false && !permCardHidden('total_balance') ? `<div class="dash-kpi dash-kpi-balance"><span class="dash-kpi-icon">◈</span><small>Total Balance</small><strong>${fmtc(opening + tot.net)}</strong><em>Current available balance</em></div>` : ''}
-      ${dash.pending_loans !== false && !permCardHidden('pending_loans') ? `<div class="dash-kpi"><span class="dash-kpi-icon">↗</span><small>Pending Loans</small><strong>${fmtc(pendingLoanTotal)}</strong><em>Outstanding amount</em></div>` : ''}
-      ${dash.cars_stock !== false && !permCardHidden('cars_stock') ? `<div class="dash-kpi"><span class="dash-kpi-icon">▣</span><small>Cars in Stock</small><strong>${stockCount}</strong><em>Available vehicles</em></div>` : ''}
+      ${dash.total_balance !== false ? `<div class="dash-kpi dash-kpi-balance"><span class="dash-kpi-icon">◈</span><small>Total Balance</small><strong>${fmtc(opening + tot.net)}</strong><em>Current available balance</em></div>` : ''}
+      ${dash.pending_loans !== false ? `<div class="dash-kpi"><span class="dash-kpi-icon">↗</span><small>Pending Loans</small><strong>${fmtc(pendingLoanTotal)}</strong><em>Outstanding amount</em></div>` : ''}
+      ${dash.cars_stock !== false ? `<div class="dash-kpi"><span class="dash-kpi-icon">▣</span><small>Cars in Stock</small><strong>${stockCount}</strong><em>Available vehicles</em></div>` : ''}
     </div>
   </section>
-  ${dash.recent_activity !== false && !permCardHidden('recent_activity') ? `<section class="dash-section dash-recent"><div class="dash-section-head"><div><span class="dash-eyebrow">LATEST UPDATES</span><h3>Recent Activity</h3></div><span class="dash-count">${recent.length} / 5</span></div>${recentHTML}</section>` : ''}
+  ${dash.recent_activity !== false ? `<section class="dash-section dash-recent"><div class="dash-section-head"><div><span class="dash-eyebrow">LATEST UPDATES</span><h3>Recent Activity</h3></div><span class="dash-count">${recent.length} / 5</span></div>${recentHTML}</section>` : ''}
   `;
 }
 function summaryPage() {
@@ -4045,7 +4044,7 @@ function permFields(u = {}) {
   const dataKeys = { transactions: 'exp_inc', loans: 'loans', cars: 'cars', categories: 'categories' };
   const sourceField = (key) => {
     const admin = ds[key] === 'admin_data';
-    return `<span class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</span><span class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</span>`;
+    return `<label class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</label><label class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</label>`;
   };
   return `<section class="card" style="margin:12px 0"><div class="card-h"><h2>Access — tamam modules ek jagah</h2></div><div class="card-b">
     <div class="sec-t">Modules / Pages Access</div>
