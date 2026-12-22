@@ -1067,8 +1067,14 @@ const canEdit = () => !isViewer() && can('edit');
 const PERM_KEYS = ['add', 'edit', 'delete', 'export'];
 
 const userPerms = () => (S.profile && S.profile.perms && typeof S.profile.perms === 'object' ? S.profile.perms : {});
-
-const can = (k) => isAdmin() || userPerms()[k] !== false;
+const moduleForRoute = { transactions: 'exp_inc', loans: 'loans', cars: 'cars', abdulwahab: 'cars', categories: 'categories' };
+const moduleDataSource = (module) => {
+  const ds = userPerms().data_sources || {};
+  if (module === 'cars' && isViewer() && ds.cars == null) return 'admin_data';
+  return ds[module] === 'admin_data' ? 'admin_data' : 'new_data';
+};
+const canModule = (module, action) => isAdmin() || (moduleDataSource(module) !== 'admin_data' && userPerms()[action] !== false);
+const can = (k) => isAdmin() || (moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data' ? false : userPerms()[k] !== false);
 
 const permHidden = (id) => !isAdmin() && Array.isArray(userPerms().hide) && userPerms().hide.includes(id);
 const permCardHidden = (id) => !isAdmin() && Array.isArray(userPerms().cards_hide) && userPerms().cards_hide.includes(id);
@@ -2378,7 +2384,10 @@ function dashboardPage() {
   const recent = (S.recentActivity || []).slice(0, 5);
   const stockCount = (S.cars || []).filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length;
   const pendingLoanTotal = num(rec.total) + num(ret.total);
-  const canAdd = !isViewer() && can('add');
+  const canAddExpense = canModule('exp_inc', 'add');
+  const canAddLoan = canModule('loans', 'add');
+  const canAddCar = canModule('cars', 'add') && !isViewer();
+  const canAdd = canAddExpense || canAddLoan || canAddCar;
   const recentHTML = recent.length
     ? `<div class="dash-activity-list">${recent.map((x, i) => `<div class="dash-activity-row"><span class="dash-activity-dot">${i + 1}</span><div class="dash-activity-main"><b>${esc(x.action || 'Activity')} · ${esc(x.entity || '')}</b><small>${esc(x.summary || '')}</small></div><time>${esc(fmtDate(String(x.created_at || '').slice(0, 10)))}</time></div>`).join('')}</div>`
     : emptyBox('No recent activity', 'Your latest updates will appear here.');
@@ -2391,9 +2400,9 @@ function dashboardPage() {
     <div class="dash-hero-mark"><span>BA</span><small>Basit Ali Abbasi</small></div>
   </section>
   ${canAdd ? `<section class="dash-actions">
-    ${dash.add_expense !== false ? '<button class="dash-action dash-action-primary" data-act="add-entry" data-direction="out"><span class="dash-action-icon">＋</span><span><b>Add Expense</b><small>Record a new expense</small></span></button>' : ''}
-    ${dash.add_loan !== false ? '<button class="dash-action" data-act="loan-add" data-side="given"><span class="dash-action-icon">↗</span><span><b>Add Loan</b><small>Record a loan entry</small></span></button>' : ''}
-    ${dash.add_car !== false ? '<button class="dash-action" data-act="car-add"><span class="dash-action-icon">▣</span><span><b>Add Car</b><small>Add a vehicle to stock</small></span></button>' : ''}
+    ${dash.add_expense !== false && canAddExpense ? '<button class="dash-action dash-action-primary" data-act="add-entry" data-direction="out"><span class="dash-action-icon">＋</span><span><b>Add Expense</b><small>Record a new expense</small></span></button>' : ''}
+    ${dash.add_loan !== false && canAddLoan ? '<button class="dash-action" data-act="loan-add" data-side="given"><span class="dash-action-icon">↗</span><span><b>Add Loan</b><small>Record a loan entry</small></span></button>' : ''}
+    ${dash.add_car !== false && canAddCar ? '<button class="dash-action" data-act="car-add"><span class="dash-action-icon">▣</span><span><b>Add Car</b><small>Add a vehicle to stock</small></span></button>' : ''}
   </section>` : ''}
   <section class="dash-section">
     <div class="dash-section-head"><div><span class="dash-eyebrow">AT A GLANCE</span><h3>Business Summary</h3></div></div>
