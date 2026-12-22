@@ -4045,28 +4045,35 @@ function permFields(u = {}) {
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
   const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
-  const sourceField = (key, label, help) => `<div class="field"><label for="ds-${key}">${label}</label><select class="input" id="ds-${key}" name="ds_${key}"><option value="new_data" ${ds[key] === 'admin_data' ? '' : 'selected'}>New Data — user apna alag data manage kare</option><option value="admin_data" ${ds[key] === 'admin_data' ? 'selected' : ''}>Admin Data — sirf Admin ka data dekhe (view only)</option></select><span class="hint">${help}</span></div>`;
-  return `<div class="sec-t">Har module ka Data Access</div>
-    ${sourceField('exp_inc','Exp & Inc','Admin Data select karne par Admin ki entries sirf dekhi ja sakengi.')}
-    ${sourceField('loans','Loan','Loan records ka source alag select karein.')}
-    ${sourceField('cars','Diamond Car Zone','Cars, payments aur partner records ka source.')}
-    ${sourceField('categories','Categories','Categories ka source select karein.')}
-    <div class="hint" style="margin:8px 0 14px">New Data mein user ke apne records alag rehte hain. Admin Data mein database bhi add, edit aur delete rokta hai.</div>
-  <div id="perm-box">
-    <div class="page-actions" style="margin:0 0 10px"><span class="hint">Jaldi set karein:</span>
-      <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
-      <button type="button" class="btn sm" data-act="perm-preset" data-p="entry">Add Entries Only</button>
-      <button type="button" class="btn sm" data-act="perm-preset" data-p="view">View Own Data Only</button></div>
-    <div class="sec-t">Kya kar sakta hai</div>${PERM_KEYS.map(ck).join('')}
-    <div class="sec-t" style="margin-top:14px">Kaun se pages dikhein</div>
-    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || (isNew && !['summary','transactions','loans','settings'].includes(x.id)) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
-    <div class="sec-t" style="margin-top:14px">Dashboard cards - Show / Hide</div>
-    <div class="perm-pages">${[['total_balance','Total Balance'],['pending_loans','Pending Loans'],['cars_stock','Cars in Stock'],['recent_activity','Recent Activity']].map(([k,t]) => `<label class="perm-pg"><input type="checkbox" name="card_${k}" ${(p.cards_hide || []).includes(k) || isNew ? '' : 'checked'}> ${t}</label>`).join('')}</div>
-    <span class="hint">Naye Staff ke liye Dashboard, Summary, Exp & Inc, Loan aur Settings default mein ON hain. Baqi pages aap Access se ON kar sakte hain.</span>
-    <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
-      <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
-    <span class="hint">Yeh rukawatein database bhi enforce karta hai (add / edit / delete). Export aur chhupe pages sirf screen se hat-te hain.</span>
-  </div>`;
+  const sourceField = (key, label) => {
+    const admin = ds[key] === 'admin_data';
+    return `<div class="perm-row" style="align-items:center"><span><b>${label}</b><small>Data kis ka dikhana hai?</small></span><label class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</label><label class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</label></div>`;
+  };
+  return `<section class="card" style="margin:12px 0"><div class="card-h"><h2>Access — tamam permissions ek jagah</h2></div><div class="card-b">
+    <div class="sec-t">Module data access</div>
+    ${sourceField('exp_inc','Exp & Inc')}
+    ${sourceField('loans','Loan')}
+    ${sourceField('cars','Diamond Car Zone')}
+    ${sourceField('categories','Categories')}
+    <div class="hint" style="margin:8px 0 14px">Admin View = Admin ka data sirf dekh sakta hai. New Data = user apna alag data manage karega. Dono mein se ek select rakhein.</div>
+    <div id="perm-box">
+      <div class="sec-t">User kya kar sakta hai</div>
+      <div class="page-actions" style="margin:0 0 10px"><span class="hint">Quick setting:</span>
+        <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
+        <button type="button" class="btn sm" data-act="perm-preset" data-p="entry">Add Only</button>
+        <button type="button" class="btn sm" data-act="perm-preset" data-p="view">View Only</button></div>
+      ${PERM_KEYS.map(ck).join('')}
+      <div class="sec-t" style="margin-top:14px">Kaun se pages dikhein</div>
+      <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || (isNew && !['summary','transactions','loans','settings'].includes(x.id)) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
+      <div class="sec-t" style="margin-top:14px">Dashboard cards</div>
+      <div class="perm-pages">${[['total_balance','Total Balance'],['pending_loans','Pending Loans'],['cars_stock','Cars in Stock'],['recent_activity','Recent Activity']].map(([k,t]) => `<label class="perm-pg"><input type="checkbox" name="card_${k}" ${(p.cards_hide || []).includes(k) || isNew ? '' : 'checked'}> ${t}</label>`).join('')}</div>
+      <div class="hint">Naye Users ke liye Dashboard, Summary, Exp & Inc, Loan aur Settings default ON hain.</div>
+      <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
+        <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
+      <span class="hint">Add / Edit / Delete database par enforce hote hain. Admin View par write access band rahega.</span>
+    </div>
+  </div></section>`;
+
 }
 
 function syncPermBox(form) {
@@ -4083,7 +4090,7 @@ function readPerms(form) {
   if (perms.edit === false) perms.delete = false;
   perms.hide = permPages().filter((x) => !fd.has(`pg_${x.id}`)).map((x) => x.id);
   perms.cards_hide = ['total_balance','pending_loans','cars_stock','recent_activity'].filter(k => !fd.has('card_' + k));
-  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.get('ds_' + k) === 'admin_data' ? 'admin_data' : 'new_data']));
+  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data']));
   const home = String(fd.get('home') || '');
   if (home && !perms.hide.includes(home) && permPages().some((x) => x.id === home)) perms.home = home;
   return perms;
@@ -4097,7 +4104,7 @@ function adminPage() {
   const expiring = us.filter(u => u.access_until && Math.ceil((new Date(u.access_until + 'T23:59:59') - new Date()) / 86400000) >= 0 && Math.ceil((new Date(u.access_until + 'T23:59:59') - new Date()) / 86400000) <= 2);
   const rows = us.map((u) => `<tr>
     <td><b>${esc(u.full_name || '')}</b><div class="muted hint">${u.login_kind === 'username' ? `Username: ${esc(u.login)}` : esc(u.email || '')}</div></td>
-    <td>${u.role === 'admin' ? '<span class="badge warn">Admin</span>' : '<span class="badge">Staff</span>'}${permSummary(u)}</td>
+    <td>${u.role === 'admin' ? '<span class="badge warn">Admin</span>' : '<span class="badge">Users</span>'}${permSummary(u)}</td>
     <td>${u.approved ? '<span class="badge in">Active</span>' : '<span class="badge out">Deactivated</span>'}</td>
     <td class="num">${u.entries}</td>
     <td class="muted hide-sm">${u.last_sign_in_at ? fmtDate(u.last_sign_in_at.slice(0, 10)) : 'Never'}</td>
@@ -4127,7 +4134,17 @@ function genPassword() {
   return [...a].map((n) => chars[n % chars.length]).join('') + '#' + String(a[0] % 90 + 10);
 }
 
-document.addEventListener('change', (e) => { const f = e.target.closest && e.target.closest('form[data-form=adminAccess], form[data-form=adminCreate]'); if (f) syncPermBox(f); });
+document.addEventListener('change', (e) => {
+  const f = e.target.closest && e.target.closest('form[data-form=adminAccess], form[data-form=adminCreate]');
+  if (!f) return;
+  const m = /^ds_(admin|new)_(exp_inc|loans|cars|categories)$/.exec(e.target.name || '');
+  if (m) {
+    const other = f.elements['ds_' + (m[1] === 'admin' ? 'new' : 'admin') + '_' + m[2]];
+    if (e.target.checked) other.checked = false;
+    else if (!other.checked) e.target.checked = true;
+  }
+  syncPermBox(f);
+});
 
 Object.assign(ACTIONS, {
 'adm-create'() {
@@ -4137,10 +4154,10 @@ Object.assign(ACTIONS, {
         <div style="display:flex;gap:8px"><input class="input" id="a-pass" name="password" value="${esc(genPassword())}"><button type="button" class="btn" data-act="gen-pass">Generate</button></div>
         <span class="hint">At least 6 characters. You will share it with your friend.</span></div>
       ${permFields()}
-      <div class="field"><label for="a-role">Role</label><select class="input" id="a-role" name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div>
+      <div class="field"><label for="a-role">Role</label><select class="input" id="a-role" name="role"><option value="member">Users</option><option value="admin">Admin</option></select></div>
       <div class="field"><label for="a-pin">User PIN - 4 digit</label><input class="input" id="a-pin" name="user_pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Optional 4-digit PIN"></div>
       <div class="field"><label for="a-until">Access Till Date</label><input class="input" id="a-until" name="access_until" type="date"><span class="hint">Khali chhorein to unlimited access.</span></div>
-      <div class="field"><label for="a-open">Opening balance (${CFG.cur})</label><input class="input" id="a-open" name="opening" inputmode="decimal" value="0"></div></div>
+    </div>
       <div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button class="btn primary" type="submit">Create user</button></div></form>`);
     syncPermBox($('#modal-root form'));
   },
@@ -4219,7 +4236,6 @@ async adminCreate(form) {
     const body = {
       action: 'create', username: String(fd.get('username')).trim(),
       password: String(fd.get('password')), access: String(fd.get('access')) === 'cars_view' ? 'cars_view' : 'full',
-      opening_balance: Number(fd.get('opening') || 0) || 0,
       role: String(fd.get('role') || 'member') === 'admin' ? 'admin' : 'member',
       access_until: String(fd.get('access_until') || '') || null,
     };
