@@ -4071,7 +4071,7 @@ function syncPermBox(form) {
 function readPerms(form) {
   const fd = new FormData(form), perms = {};
   perms.hide = permPages().filter((x) => !fd.has(`pg_${x.id}`)).map((x) => x.id);
-  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data', k]).map(([mode,k]) => [k, mode]));
+  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data']));
   const home = String(fd.get('home') || '');
   if (home && !perms.hide.includes(home) && permPages().some((x) => x.id === home)) perms.home = home;
   return perms;
