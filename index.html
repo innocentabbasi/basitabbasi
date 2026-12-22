@@ -4899,7 +4899,7 @@ async password(form) {
   function idb() { return new Promise(function (res, rej) { var r = indexedDB.open(DB, 1); r.onupgradeneeded = function () { r.result.createObjectStore(STORE); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
   function idbGet(k) { return idb().then(function (db) { return new Promise(function (res, rej) { var q = db.transaction(STORE).objectStore(STORE).get(k); q.onsuccess = function () { res(q.result); }; q.onerror = function () { rej(q.error); }; }); }); }
   function idbPut(k, v) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(v, k); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }); }
-  function hkCacheClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () {}); }
+  function hkCacheClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'), os = tx.objectStore(STORE), keys = os.getAllKeys(); keys.onsuccess = function () { keys.result.forEach(function (key) { if (String(key).indexOf('hk-rest-queue-') !== 0) os.delete(key); }); }; tx.oncomplete = res; tx.onerror = res; }); }).catch(function () {}); }
 
   // Durable, user-scoped queue for every Supabase REST mutation (not only transactions).
   var HK_REST_QUEUE_PREFIX = 'hk-rest-queue-';
