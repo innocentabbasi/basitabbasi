@@ -4939,7 +4939,7 @@ async password(form) {
       if (op === 'eq' && String(actual == null ? '' : actual) !== val) return false;
       if (op === 'neq' && String(actual == null ? '' : actual) === val) return false;
       if (op === 'is' && (val === 'null' ? actual != null : val === 'true' ? actual !== true : actual !== false)) return false;
-      if (op === 'in') { var choices = val.replace(/^\\(|\\)$/g, '').split(',').map(function (x) { return x.replace(/^"|"$/g, ''); }); if (!choices.includes(String(actual))) return false; }
+      if (op === 'in') { var choices = val.replace(/^\(|\)$/g, '').split(',').map(function (x) { return x.replace(/^"|"$/g, ''); }); if (!choices.includes(String(actual))) return false; }
       if (op === 'gt' && !(actual > val)) return false;
       if (op === 'gte' && !(actual >= val)) return false;
       if (op === 'lt' && !(actual < val)) return false;
@@ -4979,7 +4979,7 @@ async password(form) {
       });
     }
     var range = headers && headers.get('range');
-    if (range && /^\\d+-\\d+$/.test(range)) { var rr = range.split('-').map(Number); return rows.slice(rr[0], rr[1] + 1); }
+    if (range && /^\d+-\d+$/.test(range)) { var rr = range.split('-').map(Number); return rows.slice(rr[0], rr[1] + 1); }
     if (offset) rows = rows.slice(offset);
     if (limit > 0) rows = rows.slice(0, limit);
     return rows;
