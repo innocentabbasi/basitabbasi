@@ -1868,7 +1868,7 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.in
 
 window.addEventListener('appinstalled', () => { S.install = null; toast('App installed'); if (S.user && S.profile) renderApp(); });
 
-if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => { if (navigator.onLine) reg.update().catch(() => {}); }).catch(() => {}); });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#modal-root').firstChild) closeModal();
