@@ -1436,6 +1436,11 @@ function renderApp() {
   let body;
   try { body = (views[S.route] || partnerView)(); if (S.route === 'site') body = partnerSettingsHTML() + body; } catch (err) { console.error(err); body = codeErrBox(S.route, err); }
   $('#app').innerHTML = shell(body);
+  // Remove instructional Roman Urdu helper copy while keeping data and field labels intact.
+  document.querySelectorAll('#view .hint, #view p.muted, #view .lead').forEach((el) => {
+    if (el.closest('button,label')) return;
+    if (/\\b(karein|karen|karna|likhein|likhen|dekhein|dhundhein|maujooda|nazar aayega|nazar aayegi|paste karein|dabayein|milengi|wapas la sakte|kisne kya kiya|kahan se shuru|kitne mahine)\\b/i.test(el.textContent || '')) el.remove();
+  });
   document.querySelectorAll('#app [data-act]').forEach((el) => { if (blockedPerm(el.dataset.act)) el.hidden = true; });
   window.hkApplyPrefs?.();
   drawCharts();
