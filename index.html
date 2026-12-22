@@ -953,6 +953,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   ledger: '<path d="M5 3h14v18H5z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  chart: '<path d="M4 19V5M4 19h17"/><path d="M8 15v-4M13 15V7M18 15V4"/>',
   bike: '<circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M5.5 17l3.5-7h6l3.5 7M9 10L7.5 7H5M14 6h3"/>',
   car: '<path d="M3 15v-3l2-5h14l2 5v3zM3 15v3h3v-3M18 15v3h3v-3"/><circle cx="7.5" cy="12.5" r=".8"/><circle cx="16.5" cy="12.5" r=".8"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
@@ -1346,22 +1347,16 @@ function renderLogin(msg = '') {
     </div>
     <div class="login-form">
       <form class="login-card" data-form="login" novalidate>
-        <div style="display:flex;justify-content:center;align-items:flex-start;gap:14px;margin:0 0 20px;text-align:center">
-          <div style="flex:1;min-width:0">
-            ${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo" style="width:62px;height:62px;object-fit:contain;border-radius:12px">` : `<div class="brand" style="justify-content:center;padding:0;width:62px;height:62px;margin:auto;border-radius:12px;background:var(--soft);color:var(--brand)">BA</div>`}
-            <div style="font-size:12px;font-weight:700;margin-top:6px">${esc(CFG.shop_name || 'Shop')}</div>
-          </div>
-          <div style="flex:1;min-width:0">
-            ${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo" style="width:62px;height:62px;object-fit:contain;border-radius:12px">` : `<div class="brand" style="justify-content:center;padding:0;width:62px;height:62px;margin:auto;border-radius:12px;background:var(--soft);color:var(--brand)">BA</div>`}
-            <div style="font-size:12px;font-weight:700;margin-top:6px">${esc(CFG.showroom_name || 'Showroom')}</div>
-          </div>
+        <div style="display:grid;justify-items:center;gap:9px;margin:0 0 20px;text-align:center">
+          <img src="${APP_ICON_DATA}" alt="Business Manager BA app logo" style="width:76px;height:76px;object-fit:contain;border-radius:18px;padding:5px;background:var(--soft)">
+          <b style="font-size:17px;letter-spacing:.02em">Business Manager</b>
         </div>
         <h1>Sign in</h1>
         <p class="muted" style="margin:4px 0 8px;text-align:center;font-weight:600">Welcome to Basit Ali Abbasi Official.</p>
         <p class="muted" style="margin:0 0 22px">Use the username (or email) and password given by your admin.</p>
         ${msg ? `<div class="err">${esc(msg)}</div>` : '<div id="login-err"></div>'}
         <div class="field"><label for="l-email">Username or email</label><input class="input" id="l-email" name="email" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required></div>
-        <div class="field"><label for="l-pass">Password</label><input class="input" id="l-pass" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="field"><label for="l-pass">Password</label><div style="position:relative"><input class="input" id="l-pass" name="password" type="password" autocomplete="current-password" required style="padding-right:48px"><button class="btn icon" type="button" data-act="toggle-password" aria-label="Show password" title="Show password" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);width:38px;height:38px;padding:7px">${ico('eye')}</button></div></div>
         <button class="btn primary" style="width:100%;margin-top:6px" type="submit">Sign in</button>
         <button class="btn" data-act="show-signup" type="button" style="width:100%;margin-top:10px">Create New Account</button>
         <p class="hint" style="margin-top:16px">Forgot your password? Contact Admin.</p>
@@ -1983,6 +1978,15 @@ async 'confirm-site-reset'() {
 });
 
 Object.assign(ACTIONS, {
+  'toggle-password'(el) {
+    const input = $('#l-pass');
+    if (!input) return;
+    const showing = input.type === 'password';
+    input.type = showing ? 'text' : 'password';
+    el.innerHTML = ico(showing ? 'eye' : 'eye');
+    el.setAttribute('aria-label', showing ? 'Hide password' : 'Show password');
+    el.title = showing ? 'Hide password' : 'Show password';
+  },
   async 'admin-forgot-password'() {
     const link = $('#admin-forgot');
     const status = $('#admin-forgot-msg');
@@ -4027,9 +4031,9 @@ function permFields(u = {}) {
   const isNew = !u.id;
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
-  return `<div class="field"><label for="a-access">Access type</label>
-    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>New Empty / Full Access (apna alag data)</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Abdul Wahab Partner Page – sirf dekhna</option></select>
-    <span class="hint">Is access mein user ko Dashboard aur sirf uska Abdul Wahab partner page dikhega. Diamond Car Zone ka main page aur baqi pages hide rahenge; user koi data add, edit ya delete nahi kar sakega.</span></div>
+  return `<div class="field"><label for="a-access">Account mode (user kis tarah ka account use karega?)</label>
+    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>Normal account – apna alag hisaab, pages neeche select karein</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Abdul Wahab – partner report only (view only)</option></select>
+    <span class="hint">Normal account: neeche selected pages aur permissions apply hongi. Abdul Wahab partner report: sirf uski partner report khulegi; add/edit/delete band rahenge.</span></div>
   <div id="perm-box">
     <div class="page-actions" style="margin:0 0 10px"><span class="hint">Jaldi set karein:</span>
       <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
