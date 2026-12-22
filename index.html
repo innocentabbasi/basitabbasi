@@ -1077,7 +1077,7 @@ const moduleDataSource = (module) => {
 const canModule = (module, action) => isAdmin() || moduleDataSource(module) !== 'admin_data';
 const can = (k) => isAdmin() || !(moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data');
 
-const permHidden = (id) => !isAdmin() && Array.isArray(userPerms().hide) && userPerms().hide.includes(id);
+const permHidden = (id) => !isAdmin() && (id === 'abdulwahab' ? userPerms().abdulwahab !== true : (Array.isArray(userPerms().hide) && userPerms().hide.includes(id)));
 
 const PERM_ACTS = {
   add: /^(add-entry|cat-quick-add|car-add|loan-add|inv-add|pay-add|cpay-add|cat-add)$/,
@@ -4030,7 +4030,7 @@ function permSummary(u) {
   if (u.role === 'admin') return '';
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [];
   const line = (t) => `<div class="hint" style="margin-top:4px">${t}</div>`;
-  const allowedPages = ['Dashboard', ...permPages().filter((x) => !hide.includes(x.id)).map((x) => esc(routeName(x.id)))];
+  const allowedPages = ['Dashboard', ...permPages().filter((x) => x.id === 'abdulwahab' ? p.abdulwahab === true : !hide.includes(x.id)).map((x) => esc(routeName(x.id)))];
   let h = line(`Allowed pages: ${allowedPages.join(', ') || 'None'}`);
   const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
   const moduleNames = { exp_inc: 'Exp & Inc', loans: 'Loan', cars: 'Diamond Car Zone', categories: 'Categories' };
@@ -4052,7 +4052,7 @@ function permFields(u = {}) {
     <div class="sec-t">Modules / Pages Access</div>
     <div class="hint" style="margin:6px 0 12px">Pehla checkbox module ko On/Off karta hai. On karne ke baad data wale modules mein Admin View ya New Data select karein. Dashboard hamesha visible rahega.</div>
     <div class="perm-pages">${pages.map((x) => {
-      const enabled = !hide.includes(x.id) && !(isNew && !['summary','transactions','loans','settings'].includes(x.id));
+      const enabled = x.id === 'abdulwahab' ? p.abdulwahab === true : (!hide.includes(x.id) && !(isNew && !['summary','transactions','loans','settings'].includes(x.id)));
       const key = dataKeys[x.id];
       return `<div class="perm-row" style="align-items:center;gap:10px"><label class="perm-pg" style="flex:1;min-width:145px"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label>${key ? sourceField(key) : x.id === 'abdulwahab' ? '<small class="muted">Admin/New Data mode Diamond Car Zone ke sath shared hai</small>' : '<small class="muted">Page access only</small>'}</div>`;
     }).join('')}</div>
@@ -4071,7 +4071,8 @@ function syncPermBox(form) {
 
 function readPerms(form) {
   const fd = new FormData(form), perms = {};
-  perms.hide = permPages().filter((x) => !fd.has(`pg_${x.id}`)).map((x) => x.id);
+  perms.hide = permPages().filter((x) => x.id !== 'abdulwahab' && !fd.has(`pg_${x.id}`)).map((x) => x.id);
+  perms.abdulwahab = fd.has('pg_abdulwahab');
   perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data']));
   const home = String(fd.get('home') || '');
   if (home && !perms.hide.includes(home) && permPages().some((x) => x.id === home)) perms.home = home;
