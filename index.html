@@ -2858,11 +2858,12 @@ async loan(form) {
     if (!party) return showErr('f-err', 'Person name is required.');
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
+    let payload = null;
     try {
       const kind = (side === 'taken' ? 'taken_loan' : 'given_loan') + (back ? '_return' : '');
       const cat = await ensureLoanCat(kind);
       const isCredit = (side === 'taken') !== back;
-      const payload = {
+      payload = {
         txn_date: date, category_id: cat.id, party, description: String(fd.get('desc') || '').trim() || null,
         credit: isCredit ? amount : 0, debit: isCredit ? 0 : amount,
       };
@@ -2900,6 +2901,11 @@ async loan(form) {
       renderApp();
       toast('Saved');
     } catch (e) {
+      const networkFailure = !navigator.onLine || /Failed to fetch|NetworkError|Load failed|Internet nahi hai|fetch failed|connection/i.test(String(e?.message || e));
+      if (networkFailure && payload) {
+        try { await queueEntryOffline(id, payload); return; }
+        catch (queueError) { console.warn('Offline loan queue failed', queueError); }
+      }
       btn.disabled = false;
       showErr('f-err', e.message || String(e));
     }
