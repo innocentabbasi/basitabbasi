@@ -1187,7 +1187,7 @@ async function loadBiz() {
 }
 
 async function purgeExpiredBin() {
-  if (!navigator.onLine || store.get('hk-bin-auto-30') === '0') return;
+  if (!navigator.onLine || store.get('hk-bin-auto-30') === '0' || moduleDataSource('cars') === 'admin_data') return;
   const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
   for (const table of Object.values(BIN_TABLES)) { const { error } = await sb.from(table).delete().not('deleted_at', 'is', null).lt('deleted_at', cutoff); if (error) { toast(error.message, 'error'); return; } }
   S.bin.txns = S.bin.txns.filter((x) => x.deleted_at >= cutoff);
