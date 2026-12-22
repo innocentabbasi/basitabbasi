@@ -4908,7 +4908,26 @@ async password(form) {
   async function hkRestQueueWrite(q) { await idbPut(hkRestQueueKey(), q); }
   function hkUuid() { return crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); }
   function hkTableFromUrl(url) { try { return new URL(url).pathname.split('/').pop(); } catch (e) { return ''; } }
+  function hkTableCacheKey(uid, table) { return 'hk-table|' + uid + '|' + table; }
   function hkConflictKey(table) { return table === 'app_settings' ? 'key' : table === 'page_code' ? 'page_id' : 'id'; }
+  function hkFilterSeed(url) {
+    var seed = {}, u = new URL(url);
+    for (var pair of u.searchParams.entries()) {
+      var at = pair[1].indexOf('.'); if (at < 0) continue;
+      var op = pair[1].slice(0, at), val = pair[1].slice(at + 1);
+      if (op === 'eq') seed[pair[0]] = val;
+      if (op === 'is' && val === 'null') seed[pair[0]] = null;
+    }
+    return seed;
+  }
+  async function hkStoreTableRows(url, uid, incoming) {
+    var table = hkTableFromUrl(url); if (!Array.isArray(incoming) || !table) return;
+    var key = hkTableCacheKey(uid, table), old = [];
+    try { old = (await idbGet(key)) || []; } catch (e) {}
+    var idKey = hkConflictKey(table), merged = old.slice();
+    incoming.forEach(function (r) { var at = merged.findIndex(function (x) { return x[idKey] != null && String(x[idKey]) === String(r[idKey]); }); if (at >= 0) merged[at] = Object.assign({}, merged[at], r); else merged.push(r); });
+    await idbPut(key, merged);
+  }
   function hkPayloadRows(body) { if (Array.isArray(body)) return body; return body && typeof body === 'object' ? [body] : []; }
   function hkFilterMatch(row, url) {
     var u = new URL(url);
@@ -4958,12 +4977,25 @@ async password(form) {
     var item = { id: hkUuid(), uid: uid, table: table, method: method, url: url, headers: Array.from(headers.entries()).filter(function (x) { return x[0].toLowerCase() !== 'authorization'; }), body: body, queued_at: Date.now() };
     var q = await hkRestQueueRead(); q.push(item); await hkRestQueueWrite(q);
     showOffline(Date.now());
-    var resultRows = rows.map(function (r) { return Object.assign({}, r); });
-    if (method === 'PATCH' || method === 'DELETE') {
-      var u2 = new URL(url);
-      resultRows = resultRows.filter(function (r) { return hkFilterMatch(r, url); });
-      if (method === 'PATCH') resultRows = resultRows.map(function (r) { return Object.assign({}, r, rows[0] || {}); });
+    var tableKey = hkTableCacheKey(uid, table), cachedRows = [];
+    try { cachedRows = (await idbGet(tableKey)) || []; } catch (e) {}
+    var resultRows = [];
+    if (method === 'POST') {
+      rows.forEach(function (r) {
+        var key = hkConflictKey(table), at = cachedRows.findIndex(function (x) { return x[key] != null && String(x[key]) === String(r[key]); });
+        if (at >= 0) cachedRows[at] = Object.assign({}, cachedRows[at], r); else cachedRows.push(r);
+      });
+      resultRows = rows;
+    } else if (method === 'PATCH') {
+      resultRows = cachedRows.filter(function (r) { return hkFilterMatch(r, url); }).map(function (r) { return Object.assign({}, r, rows[0] || {}); });
+      if (!resultRows.length) resultRows = [Object.assign({}, hkFilterSeed(url), rows[0] || {})];
+      cachedRows = cachedRows.map(function (r) { return hkFilterMatch(r, url) ? Object.assign({}, r, rows[0] || {}) : r; });
+    } else if (method === 'DELETE') {
+      resultRows = cachedRows.filter(function (r) { return hkFilterMatch(r, url); });
+      if (!resultRows.length) resultRows = [hkFilterSeed(url)];
+      cachedRows = cachedRows.filter(function (r) { return !hkFilterMatch(r, url); });
     }
+    try { await idbPut(tableKey, cachedRows); } catch (e) { console.warn('Offline table cache update failed', e); }
     var preferHeader = headers.get('Prefer') || '';
     if (!/return=representation/.test(preferHeader)) return new Response(null, { status: method === 'POST' ? 201 : 204 });
     var accept = headers.get('Accept') || '';
@@ -5061,6 +5093,7 @@ async password(form) {
         if (offlineShown) hideBar();
         res.clone().text().then(function (body) {
           idbPut(key, { status: res.status, ct: res.headers.get('content-type') || 'application/json', cr: res.headers.get('content-range') || '', body: body, t: Date.now() }).catch(function () {});
+          try { var tableRows = JSON.parse(body); if (Array.isArray(tableRows)) hkStoreTableRows(url, cacheScope, tableRows).catch(function () {}); } catch (e) {}
         }).catch(function () {});
       }
       return res;
@@ -5069,8 +5102,22 @@ async password(form) {
       var c = null; try { c = await idbGet(key); } catch (e2) { /* ignore */ }
       if (!c) throw e;
       showOffline(c.t);
+      var cachedBody = c.body;
+      try {
+        var parsed = JSON.parse(c.body), table = hkTableFromUrl(url);
+        if (Array.isArray(parsed)) {
+          var queuedRest = await hkRestQueueRead();
+          queuedRest.forEach(function (item) { if (item.table === table) parsed = hkApplyQueuedMutation(parsed, item, url); });
+          var localTable = await idbGet(hkTableCacheKey(cacheScope, table));
+          if (Array.isArray(localTable)) {
+            var filtered = localTable.filter(function (r) { return hkFilterMatch(r, url); });
+            if (filtered.length || !parsed.length) parsed = filtered;
+          }
+          cachedBody = JSON.stringify(parsed);
+        }
+      } catch (overlayErr) { console.warn('Offline cache overlay skipped', overlayErr); }
       var hd = { 'Content-Type': c.ct }; if (c.cr) hd['Content-Range'] = c.cr;
-      return new Response(method === 'HEAD' ? null : c.body, { status: c.status, headers: hd });
+      return new Response(method === 'HEAD' ? null : cachedBody, { status: c.status, headers: hd });
     }
   }
 
