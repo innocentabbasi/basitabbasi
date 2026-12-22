@@ -4006,7 +4006,7 @@ async function loadAdmin() {
 
 const PERM_LABEL = { add: 'Add', edit: 'Edit', delete: 'Delete', export: 'Export / backup' };
 
-const permPages = () => ROUTES.filter((x) => !x.admin && !KEEP.includes(x.id));
+const permPages = () => ROUTES.filter((x) => (!x.admin || x.id === 'abdulwahab') && !['admin','data','site'].includes(x.id) && x.id !== 'dashboard');
 
 const routeName = (id) => { const x = ROUTES.find((r) => r.id === id); return x ? rLabel(x) : id; };
 
@@ -4038,10 +4038,10 @@ function permFields(u = {}) {
       <button type="button" class="btn sm" data-act="perm-preset" data-p="view">View Own Data Only</button></div>
     <div class="sec-t">Kya kar sakta hai</div>${PERM_KEYS.map(ck).join('')}
     <div class="sec-t" style="margin-top:14px">Kaun se pages dikhein</div>
-    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || isNew ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
+    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || (isNew && !['summary','transactions','loans','settings'].includes(x.id)) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
     <div class="sec-t" style="margin-top:14px">Dashboard cards - Show / Hide</div>
     <div class="perm-pages">${[['total_balance','Total Balance'],['pending_loans','Pending Loans'],['cars_stock','Cars in Stock'],['recent_activity','Recent Activity']].map(([k,t]) => `<label class="perm-pg"><input type="checkbox" name="card_${k}" ${(p.cards_hide || []).includes(k) || isNew ? '' : 'checked'}> ${t}</label>`).join('')}</div>
-    <span class="hint">Naye Staff ke liye pages, cards aur actions default mein band hain.</span>
+    <span class="hint">Naye Staff ke liye Dashboard, Summary, Exp & Inc, Loan aur Settings default mein ON hain. Baqi pages aap Access se ON kar sakte hain.</span>
     <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
       <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
     <span class="hint">Yeh rukawatein database bhi enforce karta hai (add / edit / delete). Export aur chhupe pages sirf screen se hat-te hain.</span>
