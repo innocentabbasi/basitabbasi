@@ -4953,6 +4953,11 @@ async password(form) {
       if (op === 'gte' && !(actual >= val)) return false;
       if (op === 'lt' && !(actual < val)) return false;
       if (op === 'lte' && !(actual <= val)) return false;
+      if (op === 'not') {
+        var nestedAt = val.indexOf('.'), nestedOp = nestedAt < 0 ? '' : val.slice(0, nestedAt), nestedVal = nestedAt < 0 ? '' : val.slice(nestedAt + 1);
+        if (nestedOp === 'is' && nestedVal === 'null' && actual == null) return false;
+        if (nestedOp === 'eq' && String(actual == null ? '' : actual) === nestedVal) return false;
+      }
     }
     return true;
   }
