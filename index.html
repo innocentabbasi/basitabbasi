@@ -1101,7 +1101,7 @@ const KEEP = ['settings', 'admin', 'site'];
 
 const visibleRoutes = () => orderedRoutes().filter((x) =>
   x.id === 'dashboard' ||
-  ((x.id === 'abdulwahab' ? S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69' : (!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69'))) &&
+  ((x.id === 'abdulwahab' ? (isAdmin() || !permHidden('abdulwahab')) : (!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69'))) &&
    !(x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69') &&
    !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
    !(permHidden(x.id) && x.id !== 'dashboard') &&
@@ -1246,7 +1246,7 @@ async function loadAll() {
     if (p.error) throw p.error;
     if (c.error) throw c.error;
     S.profile = p.data;
-    if (S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69' && S.ui.abdulwahabCodeLoadedFor !== S.user.id) {
+    if (!permHidden('abdulwahab') && S.ui.abdulwahabCodeLoadedFor !== S.user.id) {
       let customPage = K.CODE?.rows?.abdulwahab || null;
       if (!customPage?.code) {
         try { const customResult = await sb.from('page_code').select('code,version').eq('page_id', 'abdulwahab').maybeSingle(); if (!customResult.error) customPage = customResult.data; } catch (customErr) { console.warn('Abdul Wahab page code unavailable', customErr); }
@@ -2375,19 +2375,25 @@ sb.auth.onAuthStateChange((event) => {
 <script type="text/plain" id="src-page-summary">
 /* summary */
 function dashboardPage() {
-  const rows = expIncRows();
-  const tot = L.totals(rows);
+  // Dashboard is always available. Keep it resilient if a module's data is
+  // temporarily unavailable or a member has read-only access to that module.
+  const rows = Array.isArray(S.rows) ? expIncRows() : [];
+  const safe = (fn, fallback) => { try { const v = fn(); return v == null ? fallback : v; } catch (e) { console.warn('Dashboard data unavailable:', e); return fallback; } };
+  const tot = safe(() => L.totals(rows), { net: 0 });
   const opening = num(S.profile?.opening_balance);
-  const rec = loanPending('given');
-  const ret = loanPending('taken');
-  const dash = CFG.dashboard || {};
-  const recent = (S.recentActivity || []).slice(0, 5);
-  const stockCount = (S.cars || []).filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length;
+  const rec = safe(() => loanPending('given'), { total: 0 });
+  const ret = safe(() => loanPending('taken'), { total: 0 });
+  const recent = Array.isArray(S.recentActivity) ? S.recentActivity.slice(0, 5) : [];
+  const stockCount = Array.isArray(S.cars) ? S.cars.filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length : 0;
   const pendingLoanTotal = num(rec.total) + num(ret.total);
   const canAddExpense = canModule('exp_inc', 'add');
   const canAddLoan = canModule('loans', 'add');
   const canAddCar = canModule('cars', 'add') && !isViewer();
-  const canAdd = canAddExpense || canAddLoan || canAddCar;
+  const actions = [
+    canAddExpense ? '<button class="dash-action dash-action-primary" data-act="add-entry" data-direction="out"><span class="dash-action-icon">＋</span><span><b>Add Expense</b><small>Record a new expense</small></span></button>' : '',
+    canAddLoan ? '<button class="dash-action" data-act="loan-add" data-side="given"><span class="dash-action-icon">↗</span><span><b>Add Loan</b><small>Record a loan entry</small></span></button>' : '',
+    canAddCar ? '<button class="dash-action" data-act="car-add"><span class="dash-action-icon">▣</span><span><b>Add Car</b><small>Add a vehicle to stock</small></span></button>' : '',
+  ].filter(Boolean).join('');
   const recentHTML = recent.length
     ? `<div class="dash-activity-list">${recent.map((x, i) => `<div class="dash-activity-row"><span class="dash-activity-dot">${i + 1}</span><div class="dash-activity-main"><b>${esc(x.action || 'Activity')} · ${esc(x.entity || '')}</b><small>${esc(x.summary || '')}</small></div><time>${esc(fmtDate(String(x.created_at || '').slice(0, 10)))}</time></div>`).join('')}</div>`
     : emptyBox('No recent activity', 'Your latest updates will appear here.');
@@ -2399,20 +2405,16 @@ function dashboardPage() {
     </div>
     <div class="dash-hero-mark"><span>BA</span><small>Basit Ali Abbasi</small></div>
   </section>
-  ${canAdd ? `<section class="dash-actions">
-    ${dash.add_expense !== false && canAddExpense ? '<button class="dash-action dash-action-primary" data-act="add-entry" data-direction="out"><span class="dash-action-icon">＋</span><span><b>Add Expense</b><small>Record a new expense</small></span></button>' : ''}
-    ${dash.add_loan !== false && canAddLoan ? '<button class="dash-action" data-act="loan-add" data-side="given"><span class="dash-action-icon">↗</span><span><b>Add Loan</b><small>Record a loan entry</small></span></button>' : ''}
-    ${dash.add_car !== false && canAddCar ? '<button class="dash-action" data-act="car-add"><span class="dash-action-icon">▣</span><span><b>Add Car</b><small>Add a vehicle to stock</small></span></button>' : ''}
-  </section>` : ''}
+  ${actions ? `<section class="dash-actions">${actions}</section>` : ''}
   <section class="dash-section">
     <div class="dash-section-head"><div><span class="dash-eyebrow">AT A GLANCE</span><h3>Business Summary</h3></div></div>
     <div class="dash-kpis">
-      ${dash.total_balance !== false ? `<div class="dash-kpi dash-kpi-balance"><span class="dash-kpi-icon">◈</span><small>Total Balance</small><strong>${fmtc(opening + tot.net)}</strong><em>Current available balance</em></div>` : ''}
-      ${dash.pending_loans !== false ? `<div class="dash-kpi"><span class="dash-kpi-icon">↗</span><small>Pending Loans</small><strong>${fmtc(pendingLoanTotal)}</strong><em>Outstanding amount</em></div>` : ''}
-      ${dash.cars_stock !== false ? `<div class="dash-kpi"><span class="dash-kpi-icon">▣</span><small>Cars in Stock</small><strong>${stockCount}</strong><em>Available vehicles</em></div>` : ''}
+      <div class="dash-kpi dash-kpi-balance"><span class="dash-kpi-icon">◈</span><small>Total Balance</small><strong>${fmtc(opening + num(tot.net))}</strong><em>Current available balance</em></div>
+      <div class="dash-kpi"><span class="dash-kpi-icon">↗</span><small>Pending Loans</small><strong>${fmtc(pendingLoanTotal)}</strong><em>Outstanding amount</em></div>
+      <div class="dash-kpi"><span class="dash-kpi-icon">▣</span><small>Cars in Stock</small><strong>${stockCount}</strong><em>Available vehicles</em></div>
     </div>
   </section>
-  ${dash.recent_activity !== false ? `<section class="dash-section dash-recent"><div class="dash-section-head"><div><span class="dash-eyebrow">LATEST UPDATES</span><h3>Recent Activity</h3></div><span class="dash-count">${recent.length} / 5</span></div>${recentHTML}</section>` : ''}
+  <section class="dash-section dash-recent"><div class="dash-section-head"><div><span class="dash-eyebrow">LATEST UPDATES</span><h3>Recent Activity</h3></div><span class="dash-count">${recent.length} / 5</span></div>${recentHTML}</section>
   `;
 }
 function summaryPage() {
@@ -4052,7 +4054,7 @@ function permFields(u = {}) {
     <div class="perm-pages">${pages.map((x) => {
       const enabled = !hide.includes(x.id) && !(isNew && !['summary','transactions','loans','settings'].includes(x.id));
       const key = dataKeys[x.id];
-      return `<div class="perm-row" style="align-items:center;gap:10px"><label class="perm-pg" style="flex:1;min-width:145px"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label>${key ? sourceField(key) : '<small class="muted">Page access only</small>'}</div>`;
+      return `<div class="perm-row" style="align-items:center;gap:10px"><label class="perm-pg" style="flex:1;min-width:145px"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label>${key ? sourceField(key) : x.id === 'abdulwahab' ? '<small class="muted">Admin/New Data mode Diamond Car Zone ke sath shared hai</small>' : '<small class="muted">Page access only</small>'}</div>`;
     }).join('')}</div>
     <div class="hint" style="margin-top:12px">New Data = user apna data add, edit aur delete kar sakta hai. Admin View = sirf Admin ka data dekh sakta hai; koi change nahi kar sakta. Summary, Recycle Bin aur Settings jaise pages ka apna alag data source nahi hota.</div>
     <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
