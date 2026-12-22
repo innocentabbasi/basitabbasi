@@ -4990,8 +4990,8 @@ async password(form) {
     var table = hkTableFromUrl(url), body = null;
     try { body = bodyText ? JSON.parse(bodyText) : null; } catch (e) { return offlineErr(); }
     var rows = hkPayloadRows(body), conflict = hkConflictKey(table);
-    if (method === 'POST' && ['transactions','categories','car_deals','partner_invest_log','partner_profit_paid','car_payments','activity_log','profiles'].includes(table)) {
-      rows.forEach(function (r) { if (!r.id) r.id = hkUuid(); if (!r.user_id && table !== 'profiles') r.user_id = uid; });
+    if (method === 'POST' && ['transactions','categories','car_deals','partner_invest_log','partner_profit_paid','car_payments','activity_log','profiles','app_settings','page_code'].includes(table)) {
+      rows.forEach(function (r) { if (table !== 'app_settings' && table !== 'page_code' && !r.id) r.id = hkUuid(); if (!r.user_id && !['profiles','app_settings','page_code'].includes(table) && table !== 'activity_log') r.user_id = uid; });
       body = Array.isArray(body) ? rows : (rows[0] || body);
       var u = new URL(url); u.searchParams.set('on_conflict', conflict); url = u.toString();
       var prefer = headers.get('Prefer') || ''; if (!/resolution=merge-duplicates/.test(prefer)) headers.set('Prefer', (prefer ? prefer + ',' : '') + 'resolution=merge-duplicates');
