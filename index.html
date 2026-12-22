@@ -3109,18 +3109,13 @@ function informationPage() {
     .sort((a,b) => String(b.pay_date || '').localeCompare(String(a.pay_date || '')));
   const totalInvested = investments.reduce((t,x) => t + num(x.amount), 0);
   const totalPaid = payments.reduce((t,x) => t + num(x.amount), 0);
-  const totalEarned = (S.cars || []).reduce((t,d) => {
-    const c = L.carCalc(d);
-    return t + (c.sold ? c.shares.filter(sh => matches(sh.person)).reduce((v,sh) => v + num(sh.amount), 0) : 0);
-  }, 0);
   const table = (rows, dateKey) => rows.length
     ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th class="num">Amount</th><th>Note</th></tr></thead><tbody>${rows.map(x => `<tr><td style="white-space:nowrap">${esc(fmtDate(x[dateKey]))}</td><td class="num">${fmt(x.amount)}</td><td class="desc">${esc(x.note || '')}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total (${rows.length})</td><td class="num">${fmt(rows.reduce((t,x) => t + num(x.amount),0))}</td><td></td></tr></tfoot></table></div>`
     : emptyBox('No Records Yet', 'No matching entries were found for this account.');
   return `
     <section class="card" style="margin-bottom:18px"><div class="card-h"><h2>Information · ${esc(accountName)}</h2></div><div class="card-b"><p class="muted">Only records with an exact partner-name match are shown.</p></div></section>
-    <div class="grid g3" style="margin-bottom:18px">
+    <div class="grid g2" style="margin-bottom:18px">
       ${kpi('Total Investment', money(totalInvested), 'Matched investment entries')}
-      ${kpi('Profit Earned', money(totalEarned), 'Matched share from sold vehicles')}
       ${kpi('Profit Paid', money(totalPaid), 'Matched payment entries')}
     </div>
     <section class="card" style="margin-bottom:18px"><div class="card-h"><h2>Investment Details</h2></div>${table(investments, 'entry_date')}</section>
