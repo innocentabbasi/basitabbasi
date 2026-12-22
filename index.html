@@ -407,11 +407,16 @@ html.np-delete [data-act="del-txn"], html.np-delete [data-act="car-del"], html.n
 html.np-delete [data-act="pay-del"], html.np-delete [data-act="cpay-del"], html.np-delete [data-act="cat-del"], html.np-delete [data-act="bin-purge"],
 html.np-export [data-act="export-all"], html.np-export [data-act="export-page"], html.np-export [data-act="backup"], html.np-export [data-act="partner-stmt"] { display: none !important; }
 
-.perm-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.perm-row input { margin-top: 4px; flex: none; }
-.perm-row small { display: block; color: var(--muted); font-size: 12.5px; }
-.perm-pages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 6px 0 8px; }
-.perm-pg { display: flex; gap: 8px; align-items: center; }
+/* Access rows stack cleanly on narrow screens; controls never overlap. */
+.perm-pages { display:grid; grid-template-columns:minmax(0,1fr); gap:0; margin:6px 0 8px; }
+.perm-row { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; align-items:start; padding:10px 4px; border-bottom:1px solid var(--line); cursor:default; min-width:0; }
+.perm-row input { margin:0; flex:none; }
+.perm-row small { display:block; color:var(--muted); font-size:12px; }
+.perm-pg { display:inline-flex; gap:8px; align-items:center; min-width:0; line-height:1.35; }
+.perm-page-toggle { font-weight:650; cursor:pointer; }
+.perm-controls { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; padding-left:26px; }
+.perm-mode { display:inline-flex; gap:6px; align-items:center; white-space:nowrap; cursor:pointer; }
+@media(max-width:520px){.perm-controls{padding-left:26px;gap:8px 14px}.perm-row{padding:11px 2px}}
 #perm-box[hidden] { display: none !important; }
 
 /* code button next to each sidebar page (admin only) */
@@ -431,7 +436,7 @@ html[data-side="slim"] .nav a .codebtn { display: none; }
 .hk-welcome-inner{width:min(620px,100%);min-width:0;padding:12px 0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .hk-welcome h1{font-size:clamp(25px,6vw,42px);margin:20px 0 28px;color:#fff}
 .hk-welcome-logos{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center}
-.hk-welcome-logo img{width:min(36vw,190px);height:min(36vw,190px);object-fit:contain;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:22px;padding:12px}
+.hk-welcome-logo img{display:block;width:auto;height:auto;max-width:min(36vw,190px);max-height:min(36vw,190px);object-fit:contain;object-position:center center;overflow:visible;flex:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:22px;padding:12px}
 .hk-welcome-logo div{font-size:clamp(15px,3vw,20px);font-weight:700;margin-top:10px;overflow-wrap:anywhere}
 .hk-welcome-placeholder{width:min(36vw,190px);height:min(36vw,190px);margin:auto;display:grid;place-items:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:22px;font-size:18px;font-weight:700}
 @keyframes hk-welcome-in{from{opacity:0}to{opacity:1}}
@@ -2377,18 +2382,18 @@ sb.auth.onAuthStateChange((event) => {
 function dashboardPage() {
   // Dashboard is always available. Keep it resilient if a module's data is
   // temporarily unavailable or a member has read-only access to that module.
-  const rows = Array.isArray(S.rows) ? expIncRows() : [];
   const safe = (fn, fallback) => { try { const v = fn(); return v == null ? fallback : v; } catch (e) { console.warn('Dashboard data unavailable:', e); return fallback; } };
+  const rows = safe(() => typeof expIncRows === 'function' ? expIncRows() : (Array.isArray(S.txns) ? S.txns : []), []);
   const tot = safe(() => L.totals(rows), { net: 0 });
   const opening = num(S.profile?.opening_balance);
-  const rec = safe(() => loanPending('given'), { total: 0 });
-  const ret = safe(() => loanPending('taken'), { total: 0 });
+  const rec = safe(() => typeof loanPending === 'function' ? loanPending('given') : { total: 0 }, { total: 0 });
+  const ret = safe(() => typeof loanPending === 'function' ? loanPending('taken') : { total: 0 }, { total: 0 });
   const recent = Array.isArray(S.recentActivity) ? S.recentActivity.slice(0, 5) : [];
   const stockCount = Array.isArray(S.cars) ? S.cars.filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length : 0;
-  const pendingLoanTotal = num(rec.total) + num(ret.total);
-  const canAddExpense = !permHidden('transactions') && canModule('exp_inc', 'add');
-  const canAddLoan = !permHidden('loans') && canModule('loans', 'add');
-  const canAddCar = !permHidden('cars') && canModule('cars', 'add') && !isViewer();
+  const pendingLoanTotal = num(rec?.total) + num(ret?.total);
+  const canAddExpense = !safe(() => permHidden('transactions'), true) && safe(() => canModule('exp_inc', 'add'), false);
+  const canAddLoan = !safe(() => permHidden('loans'), true) && safe(() => canModule('loans', 'add'), false);
+  const canAddCar = !safe(() => permHidden('cars'), true) && safe(() => canModule('cars', 'add'), false) && !safe(() => isViewer(), true);
   const actions = [
     canAddExpense ? '<button class="dash-action dash-action-primary" data-act="add-entry" data-direction="out"><span class="dash-action-icon">＋</span><span><b>Add Expense</b><small>Record a new expense</small></span></button>' : '',
     canAddLoan ? '<button class="dash-action" data-act="loan-add" data-side="given"><span class="dash-action-icon">↗</span><span><b>Add Loan</b><small>Record a loan entry</small></span></button>' : '',
@@ -4046,7 +4051,7 @@ function permFields(u = {}) {
   const dataKeys = { transactions: 'exp_inc', loans: 'loans', cars: 'cars', categories: 'categories' };
   const sourceField = (key) => {
     const admin = ds[key] === 'admin_data';
-    return `<label class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</label><label class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</label>`;
+    return `<label class="perm-mode"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</label><label class="perm-mode"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</label>`;
   };
   return `<section class="card" style="margin:12px 0"><div class="card-h"><h2>Access — tamam modules ek jagah</h2></div><div class="card-b">
     <div class="sec-t">Modules / Pages Access</div>
@@ -4054,7 +4059,7 @@ function permFields(u = {}) {
     <div class="perm-pages">${pages.map((x) => {
       const enabled = x.id === 'abdulwahab' ? p.abdulwahab === true : (!hide.includes(x.id) && !(isNew && !['summary','transactions','loans','settings'].includes(x.id)));
       const key = dataKeys[x.id];
-      return `<div class="perm-row" style="align-items:center;gap:10px"><label class="perm-pg" style="flex:1;min-width:145px"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label>${key ? sourceField(key) : x.id === 'abdulwahab' ? '<small class="muted">Admin/New Data mode Diamond Car Zone ke sath shared hai</small>' : '<small class="muted">Page access only</small>'}</div>`;
+      return `<div class="perm-row"><label class="perm-pg perm-page-toggle"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label><div class="perm-controls">${key ? sourceField(key) : x.id === 'abdulwahab' ? '<small class="muted">Admin/New Data mode Diamond Car Zone ke sath shared hai</small>' : '<small class="muted">Page access only</small>'}</div></div>`;
     }).join('')}</div>
     <div class="hint" style="margin-top:12px">New Data = user apna data add, edit aur delete kar sakta hai. Admin View = sirf Admin ka data dekh sakta hai; koi change nahi kar sakta. Summary, Recycle Bin aur Settings jaise pages ka apna alag data source nahi hota.</div>
     <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
