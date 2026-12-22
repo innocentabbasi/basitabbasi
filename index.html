@@ -5101,6 +5101,36 @@ async password(form) {
     }, 8000);
   });
 
+  // Retry durable offline writes even when the user keeps the app open after reconnecting.
+  var hkRetryBusy = false, hkLastReconnectReload = 0;
+  async function hkRetryOfflineQueues() {
+    if (!navigator.onLine || hkRetryBusy) return;
+    hkRetryBusy = true;
+    try {
+      var restResult = await hkFlushRestQueue();
+      var hasTxnQueue = pendingCount() > 0;
+      if ((restResult.synced > 0 || hasTxnQueue) && typeof window.hkReconnect === 'function') {
+        var now = Date.now();
+        if (now - hkLastReconnectReload > 12000) {
+          hkLastReconnectReload = now;
+          await window.hkReconnect();
+        }
+      }
+      var restPending = restResult.pending || 0;
+      var txnPending = pendingCount();
+      if (navigator.onLine && offlineShown && restPending === 0 && txnPending === 0) hideBar();
+      else if (navigator.onLine && (restPending || txnPending)) {
+        var b = barEl(); b.style.background = '#7a2e0e'; b.style.display = 'block';
+        b.textContent = 'Internet ON hai — ' + (restPending + txnPending) + ' changes sync hona baqi hain. App dobara koshish karegi.';
+      }
+    } catch (e) { console.warn('Background offline sync retry failed', e); }
+    finally { hkRetryBusy = false; }
+  }
+  window.addEventListener('online', function () { setTimeout(hkRetryOfflineQueues, 700); });
+  window.addEventListener('focus', hkRetryOfflineQueues);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) hkRetryOfflineQueues(); });
+  setInterval(hkRetryOfflineQueues, 20000);
+
   var offlineErr = function () { return new Response(JSON.stringify({ message: 'Offline queue could not save this change. Please keep the app open and retry.' }), { status: 503, headers: { 'Content-Type': 'application/json' } }); };
 
   async function hkFetch(input, init) {
