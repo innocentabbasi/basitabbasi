@@ -3942,8 +3942,11 @@ function permSummary(u) {
   if (u.access === 'cars_view') return '<div class="hint" style="margin-top:4px">Assigned access: Dashboard + Abdul Wahab partner page (view only). Diamond Car Zone page: hidden. Add / edit / delete: not allowed.</div>';
   const p = u.perms || {}, off = PERM_KEYS.filter((k) => p[k] === false), hide = Array.isArray(p.hide) ? p.hide : [];
   const line = (t) => `<div class="hint" style="margin-top:4px">${t}</div>`;
-  let h = line(off.length ? `Band: ${off.map((k) => PERM_LABEL[k]).join(', ')}` : 'Full Access (add / edit / delete / export)');
-  if (hide.length) h += line(`Chhupe pages: ${hide.map((id) => esc(routeName(id))).join(', ')}`);
+  const allowedPages = permPages().filter((x) => !hide.includes(x.id)).map((x) => esc(routeName(x.id)));
+  const allowedActions = PERM_KEYS.filter((k) => p[k] !== false).map((k) => PERM_LABEL[k]);
+  let h = line(`Allowed pages: ${allowedPages.join(', ') || 'None'}`);
+  h += line(`Allowed actions: ${allowedActions.join(', ') || 'View only'}`);
+  if (off.length) h += line(`Blocked actions: ${off.map((k) => PERM_LABEL[k]).join(', ')}`);
   if (p.home) h += line(`Pehla page: ${esc(routeName(p.home))}`);
   return h;
 }
