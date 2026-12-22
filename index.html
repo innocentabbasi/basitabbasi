@@ -1460,7 +1460,7 @@ function shell(content) {
 }
 
 function showWelcomeScreen() {
-  if (S.ui.welcomeShown || CFG.welcome_on === false || !S.user || !S.profile || S.route !== 'dashboard') return;
+  if (S.ui.welcomeShown || CFG.welcome_on === false || !S.user || !S.profile) return;
   S.ui.welcomeShown = true;
   const logo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder">${esc(label)}</div>`;
   const el = document.createElement('div');
@@ -2034,7 +2034,7 @@ Object.assign(FORMS, {
       btn.disabled = false;
       return showErr('signup-err', message);
     }
-    const { data: signed, error: signError } = await sb.auth.signInWithPassword({ email: username + LOGIN_DOMAIN, password });
+    const { data: signed, error: signError } = await sb.auth.signInWithPassword({ email: L.slugify(username) + LOGIN_DOMAIN, password });
     if (signError || !signed?.user) {
       btn.disabled = false;
       return showErr('signup-err', 'Account created. Please return to Sign in and use your new username and password.');
