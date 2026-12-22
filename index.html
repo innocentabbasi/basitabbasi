@@ -427,8 +427,8 @@ html[data-side="slim"] .nav a .codebtn { display: none; }
 .dual-brand-logo small{max-width:100%;overflow-wrap:anywhere;font-size:11px}
 .dual-brand-title{font-size:clamp(17px,3vw,25px);font-weight:800;line-height:1.2;overflow-wrap:anywhere;color:var(--text)}
 .dual-brand-placeholder{display:grid;place-items:center;width:58px;height:48px;border-radius:10px;background:var(--soft);color:var(--muted);font-size:11px}
-.hk-welcome{position:fixed;inset:0;z-index:99990;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 20%,#1c8277,#082d30 72%);color:#fff;text-align:center;animation:hk-welcome-in .25s ease-out}
-.hk-welcome-inner{width:min(620px,100%)}
+.hk-welcome{position:fixed;inset:0;z-index:99990;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));background:radial-gradient(circle at 50% 20%,#1c8277,#082d30 72%);color:#fff;text-align:center;overflow:auto;animation:hk-welcome-in .25s ease-out}
+.hk-welcome-inner{width:min(620px,100%);min-width:0;padding:12px 0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .hk-welcome h1{font-size:clamp(25px,6vw,42px);margin:20px 0 28px;color:#fff}
 .hk-welcome-logos{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center}
 .hk-welcome-logo img{width:min(36vw,190px);height:min(36vw,190px);object-fit:contain;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:22px;padding:12px}
@@ -530,7 +530,7 @@ body{background:var(--bg)}
 @media(max-width:720px){#view{padding:14px 12px 28px}.dash-actions{grid-template-columns:1fr}.dash-kpis{grid-template-columns:1fr}.dash-hero{padding:22px 18px}.dash-hero-mark{min-width:90px;padding:9px}.dash-hero-mark span{width:44px;height:44px}.dash-activity-row{align-items:flex-start}.dash-activity-row time{font-size:9px}}
 @media(max-width:420px){.dash-hero-mark small{font-size:9px}.dash-hero h2{font-size:23px}.dash-activity-row{gap:8px;padding:11px}.dash-activity-dot{width:26px;height:26px}}
 </style>
-<style id="hk-ba-logo-style">.hk-loading-icon{width:88px;height:88px;object-fit:contain;border-radius:24px;filter:drop-shadow(0 12px 24px rgba(0,0,0,.22));animation:hk-icon-pop .55s cubic-bezier(.2,.8,.2,1)}.hk-loading-kicker,.hk-welcome-kicker{font-size:12px;font-weight:900;letter-spacing:.22em;color:#a8eee2}.hk-loading-title{font-size:clamp(27px,6vw,42px);line-height:1.15;margin:0;color:var(--brand);font-weight:900;letter-spacing:-.035em;text-shadow:0 2px 12px rgba(0,0,0,.08)}.hk-welcome-app-icon{width:clamp(96px,22vw,150px);height:clamp(96px,22vw,150px);object-fit:contain;border-radius:30px;padding:8px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.24);box-shadow:0 18px 44px rgba(0,0,0,.24)}.hk-welcome-kicker{margin-top:24px}.hk-welcome h1{font-size:clamp(30px,7vw,54px);line-height:1.12;font-weight:900;letter-spacing:-.04em;margin:14px 0 12px;text-shadow:0 5px 22px rgba(0,0,0,.24)}.hk-welcome-subtitle{font-size:clamp(14px,3vw,18px);font-weight:600;color:#d0f4ee;letter-spacing:.02em}@keyframes hk-icon-pop{from{transform:scale(.72);opacity:0}to{transform:scale(1);opacity:1}}.hk-ba-logo{display:grid;place-items:center;background:linear-gradient(145deg,#123d36,#328575)!important;color:#fff!important;font-size:18px;font-weight:900;letter-spacing:-1px;border:1px solid rgba(255,255,255,.22);box-shadow:0 7px 18px rgba(18,61,54,.22)}.hk-welcome-placeholder span{font-size:clamp(32px,6vw,58px);font-weight:900;letter-spacing:-3px}</style>
+<style id="hk-ba-logo-style">.hk-loading-icon{width:88px;height:88px;object-fit:contain;border-radius:24px;filter:drop-shadow(0 12px 24px rgba(0,0,0,.22));animation:hk-icon-pop .55s cubic-bezier(.2,.8,.2,1)}.hk-loading-kicker,.hk-welcome-kicker{font-size:12px;font-weight:900;letter-spacing:.22em;color:#a8eee2}.hk-loading-title{font-size:clamp(27px,6vw,42px);line-height:1.15;margin:0;color:var(--brand);font-weight:900;letter-spacing:-.035em;text-shadow:0 2px 12px rgba(0,0,0,.08)}.hk-welcome-app-icon{display:block;width:clamp(112px,28vw,164px);height:clamp(112px,28vw,164px);max-width:80vw;max-height:28vh;object-fit:contain;object-position:center;border-radius:24px;padding:12px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.24);box-shadow:0 18px 44px rgba(0,0,0,.24);flex:none}.hk-welcome-kicker{margin-top:24px}.hk-welcome h1{font-size:clamp(30px,7vw,54px);line-height:1.12;font-weight:900;letter-spacing:-.04em;margin:14px 0 12px;text-shadow:0 5px 22px rgba(0,0,0,.24)}.hk-welcome-subtitle{font-size:clamp(14px,3vw,18px);font-weight:600;color:#d0f4ee;letter-spacing:.02em}@keyframes hk-icon-pop{from{transform:scale(.72);opacity:0}to{transform:scale(1);opacity:1}}.hk-ba-logo{display:grid;place-items:center;background:linear-gradient(145deg,#123d36,#328575)!important;color:#fff!important;font-size:18px;font-weight:900;letter-spacing:-1px;border:1px solid rgba(255,255,255,.22);box-shadow:0 7px 18px rgba(18,61,54,.22)}.hk-welcome-placeholder span{font-size:clamp(32px,6vw,58px);font-weight:900;letter-spacing:-3px}</style>
 </head>
 <body>
   <div id="app"><div class="boot"><div class="spinner"></div></div></div>
@@ -1712,7 +1712,7 @@ const FONTS = { system: '', serif: 'Georgia, "Times New Roman", serif', classic:
 
 const isHex = (h) => /^#[0-9a-f]{6}$/i.test(h);
 
-function cfgMerge(o) { o = o || {}; return { ...CFG_DEF, ...o, menu: { ...(o.menu || {}) }, order: [...(o.order || [])], feat: { ...(o.feat || {}) }, words: { ...(o.words || {}) }, sum_order: [...(Array.isArray(o.sum_order) ? o.sum_order : CFG_DEF.sum_order)], sum_hide: [...(Array.isArray(o.sum_hide) ? o.sum_hide : [])], tbl_cols_off: [...(Array.isArray(o.tbl_cols_off) ? o.tbl_cols_off : [])] }; }
+function cfgMerge(o) { o = o || {}; return { ...CFG_DEF, ...o, name: 'Business Manager', menu: { ...(o.menu || {}) }, order: [...(o.order || [])], feat: { ...(o.feat || {}) }, words: { ...(o.words || {}) }, sum_order: [...(Array.isArray(o.sum_order) ? o.sum_order : CFG_DEF.sum_order)], sum_hide: [...(Array.isArray(o.sum_hide) ? o.sum_hide : [])], tbl_cols_off: [...(Array.isArray(o.tbl_cols_off) ? o.tbl_cols_off : [])] }; }
 
 const SIDE_STYLES = ['left', 'right', 'slim', 'top'], BTN_STYLES = ['default', 'pill', 'outline', 'gradient'], CARD_STYLES = ['default', 'flat', 'bordered', 'raised', 'accent'], PATTERNS = ['none', 'dots', 'grid', 'lines', 'diagonal'], ROW_STYLES = ['none', 'zebra', 'inout'];
 
@@ -4012,7 +4012,6 @@ const routeName = (id) => { const x = ROUTES.find((r) => r.id === id); return x 
 
 function permSummary(u) {
   if (u.role === 'admin') return '';
-  if (u.access === 'cars_view') return '<div class="hint" style="margin-top:4px">Assigned access: Dashboard + Abdul Wahab partner page (view only). Diamond Car Zone page: hidden. Add / edit / delete: not allowed.</div>';
   const p = u.perms || {}, off = PERM_KEYS.filter((k) => p[k] === false), hide = Array.isArray(p.hide) ? p.hide : [];
   const line = (t) => `<div class="hint" style="margin-top:4px">${t}</div>`;
   const allowedPages = ['Dashboard', ...permPages().filter((x) => !hide.includes(x.id)).map((x) => esc(routeName(x.id)))];
@@ -4051,7 +4050,7 @@ function permFields(u = {}) {
 function syncPermBox(form) {
   if (!form) return;
   const box = form.querySelector('#perm-box'), acc = form.elements.access;
-  if (box && acc) box.hidden = acc.value === 'cars_view';
+  if (box) box.hidden = false;
   const ed = form.elements.p_edit, del = form.elements.p_delete;
   if (ed && del) { if (!ed.checked) del.checked = false; del.disabled = !ed.checked; }
 }
