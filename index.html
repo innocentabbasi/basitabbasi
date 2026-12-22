@@ -1637,7 +1637,7 @@ function logAct(action, entity, summary) {
     .select('*').single().then(({ data, error }) => {
       if (error || !data) return;
       S.recentActivity = [data, ...(S.recentActivity || []).filter(x => x.id !== data.id)].slice(0, 5);
-      if (S.route === 'summary') { const y = window.scrollY; renderApp(); window.scrollTo(0, y); }
+      if (S.route === 'summary' || S.route === 'dashboard') { const y = window.scrollY; renderApp(); window.scrollTo(0, y); }
     }).catch(() => {});
 }
 
