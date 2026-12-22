@@ -1090,9 +1090,20 @@ const friendlyErr = (m) => (/row-level security|permission denied/i.test(String(
 
 const KEEP = ['settings', 'admin', 'site'];
 
-const visibleRoutes = () => (isViewer()
-  ? (ensureViewerPartnerRoute(), ROUTES.filter((x) => x.id === 'dashboard' || x.id === 'cars' || (x.partner && (x.id === 'ptabdulwahab' || String(x.label || '').toLowerCase().replace(/[^a-z]/g, '') === 'abdulwahab'))))
-  : orderedRoutes().filter((x) => x.id === 'dashboard' || ((!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))));
+const visibleRoutes = () => {
+  if (isViewer()) {
+    ensureViewerPartnerRoute();
+    // Always expose the dedicated Abdul Wahab page to this view-only account.
+    let partnerRoute = ROUTES.find((x) => x.id === 'ptabdulwahab');
+    if (!partnerRoute) {
+      partnerRoute = { id: 'ptabdulwahab', label: 'Abdul Wahab', title: 'Abdul Wahab', icon: 'users', partner: true };
+      ROUTES.push(partnerRoute);
+    }
+    const allowed = new Set(['dashboard', 'cars', 'ptabdulwahab']);
+    return ROUTES.filter((x) => allowed.has(x.id));
+  }
+  return orderedRoutes().filter((x) => x.id === 'dashboard' || ((!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]))));
+};
 
 const rLabel = (x) => (CFG.menu[x.id] && CFG.menu[x.id].label) || x.label;
 
