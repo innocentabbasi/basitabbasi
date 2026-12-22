@@ -1099,7 +1099,7 @@ const visibleRoutes = () => {
       partnerRoute = { id: 'ptabdulwahab', label: 'Abdul Wahab', title: 'Abdul Wahab', icon: 'users', partner: true };
       ROUTES.push(partnerRoute);
     }
-    const allowed = new Set(['dashboard', 'cars', 'ptabdulwahab']);
+    const allowed = new Set(['dashboard', 'ptabdulwahab']);
     return ROUTES.filter((x) => allowed.has(x.id));
   }
   return orderedRoutes().filter((x) => x.id === 'dashboard' || ((!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]))));
@@ -3932,7 +3932,7 @@ const routeName = (id) => { const x = ROUTES.find((r) => r.id === id); return x 
 
 function permSummary(u) {
   if (u.role === 'admin') return '';
-  if (u.access === 'cars_view') return '<div class="hint" style="margin-top:4px">Diamond Car Zone – sirf dekhna</div>';
+  if (u.access === 'cars_view') return '<div class="hint" style="margin-top:4px">Assigned access: Dashboard + Abdul Wahab partner page (view only). Diamond Car Zone page: hidden. Add / edit / delete: not allowed.</div>';
   const p = u.perms || {}, off = PERM_KEYS.filter((k) => p[k] === false), hide = Array.isArray(p.hide) ? p.hide : [];
   const line = (t) => `<div class="hint" style="margin-top:4px">${t}</div>`;
   let h = line(off.length ? `Band: ${off.map((k) => PERM_LABEL[k]).join(', ')}` : 'Full Access (add / edit / delete / export)');
@@ -3946,8 +3946,8 @@ function permFields(u = {}) {
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
   return `<div class="field"><label for="a-access">Access type</label>
-    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>New Empty / Full Access (apna alag data)</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Diamond Car Zone – sirf dekhna (aap ka data)</option></select>
-    <span class="hint">“Sirf dekhna” wala user aap ka poora Diamond Car Zone dekh sakta hai, lekin kuch badal nahi sakta aur baqi pages nahi dekh sakta.</span></div>
+    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>New Empty / Full Access (apna alag data)</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Abdul Wahab Partner Page – sirf dekhna</option></select>
+    <span class="hint">Is access mein user ko Dashboard aur sirf uska Abdul Wahab partner page dikhega. Diamond Car Zone ka main page aur baqi pages hide rahenge; user koi data add, edit ya delete nahi kar sakega.</span></div>
   <div id="perm-box">
     <div class="page-actions" style="margin:0 0 10px"><span class="hint">Jaldi set karein:</span>
       <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
