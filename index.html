@@ -1321,7 +1321,7 @@ async function loadAll() {
       S.invHist = snap.invHist || []; S.payments = snap.payments || []; S.carPay = snap.carPay || []; S.recentActivity = Array.isArray(snap.recentActivity) ? snap.recentActivity : [];
       // Old offline snapshots may predate the exact-name database restriction.
       if (S.profile?.perms?.abdulwahab === true) {
-        const keyName = (v) => String(v == null ? '' : v).trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
+        const keyName = (v) => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toLocaleLowerCase();
         const mine = (v) => keyName(v) === keyName(S.profile.full_name);
         S.invHist = S.invHist.filter(x => mine(x.partner_name));
         S.payments = S.payments.filter(x => mine(x.partner_name));
@@ -3113,8 +3113,8 @@ function carsTable() {
 function informationPage() {
   if (S.bizErr || S.invErr || S.payErr) return `<section class="card"><div class="card-h"><h2>Information</h2></div><div class="card-b"><div class="err">${esc(S.bizErr || S.invErr || S.payErr)}</div></div></section>`;
   // Full-name equality only: normalize case and repeated whitespace, never use substring matching.
-  const exactName = (v) => String(v == null ? '' : v).trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
-  const accountName = String(S.profile?.full_name || '').trim().replace(/\\s+/g, ' ');
+  const exactName = (v) => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  const accountName = String(S.profile?.full_name || '').trim().replace(/\s+/g, ' ');
   if (!accountName) return emptyBox('Information unavailable', 'Your account profile does not have a full name.');
   const matches = (v) => exactName(v) === exactName(accountName);
   const investments = (S.invHist || []).filter(x => matches(x.partner_name) && !x.deleted_at)
