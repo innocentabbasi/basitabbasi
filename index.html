@@ -1252,7 +1252,6 @@ async function loadAll() {
     if (c.error) throw c.error;
     S.profile = p.data;
     // Remove any older, broader Admin-data cache for this read-only Information account.
-    if (S.profile?.perms?.abdulwahab === true) await K.hkCacheClearUser?.(S.user.id);
     if (!permHidden('abdulwahab') && S.ui.abdulwahabCodeLoadedFor !== S.user.id) {
       let customPage = K.CODE?.rows?.abdulwahab || null;
       if (!customPage?.code) {
