@@ -1984,13 +1984,13 @@ const PT_FIELDS = [
   ['saved', 'Mere paas kitne baqi hain (Saved)'],
   ['paid', 'Maine profit kitna de diya (Paid)'],
   ['earned', 'Profit kitna bana (Earned)'],
-  ['remaining', 'Profit dena baqi (Remaining)'],
-  ['owed', 'Kul dena (Investment + Profit baqi)'],
+  ['remaining', 'Remaining Profit'],
+  ['owed', 'Total Payable (Investment plus unpaid profit)'],
   ['cars', 'Is partner ki gariyan (paise kahan lage)'],
   ['pct', 'Gariyon ki list mein profit hissa % column'],
   ['invest_log', 'Investment ki tareekh-war list (kab kitne diye)'],
   ['paid_log', 'Profit payments ki tareekh-war list'],
-  ['monthly', 'Mahine ba mahine hisab'],
+  ['monthly', 'Monthly Summary hisab'],
   ['note', 'Note / khaas baat'],
 ];
 const PT_DEFAULT = ['invested', 'used', 'saved', 'paid', 'earned', 'remaining', 'cars', 'invest_log', 'paid_log'];
@@ -2042,52 +2042,52 @@ function partnerView() {
   const mine = (n) => L.pKey(n) === key;
   const sign = (n) => (n < 0 ? 'out' : n > 0 ? 'in' : '');
   const cards = [
-    ['invested', 'Usne diye (Total investment)', me.invested, 'Ab tak ki saari investment', ''],
-    ['used', 'Cars mein lage hue (Used)', me.used, 'Abhi na bikne wali gariyon mein', ''],
-    ['saved', 'Mere paas baqi (Saved)', me.saved, 'Investment − Used', me.saved < 0 ? 'out' : 'in'],
-    ['paid', 'Profit de diya (Paid)', me.paid, 'Ab tak ki payments', ''],
-    ['earned', 'Profit bana (Earned)', me.earned, 'Bik chuki gariyon mein uska hissa', sign(me.earned)],
-    ['remaining', 'Profit dena baqi (Remaining)', me.remaining, 'Earned − Paid', me.remaining > 0 ? 'out' : ''],
-    ['owed', 'Kul dena', me.invested + me.remaining, 'Investment + Profit baqi', ''],
+    ['invested', 'Total Investment', me.invested, 'Total invested to date', ''],
+    ['used', 'Used in Vehicles', me.used, 'Capital in unsold vehicles', ''],
+    ['saved', 'Available Capital', me.saved, 'Investment minus Used', me.saved < 0 ? 'out' : 'in'],
+    ['paid', 'Profit Paid', me.paid, 'Payments made to date', ''],
+    ['earned', 'Profit Earned', me.earned, 'Partner share from sold vehicles', sign(me.earned)],
+    ['remaining', 'Remaining Profit', me.remaining, 'Earned − Paid', me.remaining > 0 ? 'out' : ''],
+    ['owed', 'Total Payable', me.invested + me.remaining, 'Investment plus unpaid profit', ''],
   ].filter((x) => f.has(x[0]));
   const tbl = (head, rows, foot = '') => `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody>${foot ? `<tfoot>${foot}</tfoot>` : ''}</table></div>`;
   const card = (title, body) => `<section class="card" style="margin-bottom:18px"><div class="card-h"><h2>${title}</h2></div>${body}</section>`;
-  let h = `<p class="lead">${esc(p.label)} ka hisaab: investment, gariyon mein lagi rakam aur profit.</p>`;
+  let h = `<p class="lead">${esc(p.label)} investment, vehicle allocation and profit overview.</p>`;
   if (!found) {
     const names = ps.partners.map((x) => esc(x.name)).join(', ');
-    h += `<div class="err">“${esc(p.partner)}” naam se abhi koi hisaab nahi mila. Diamond Car Zone mein isi naam se investment ya gaari ka hissa add karein.${names ? ` Maujooda naam: <b>${names}</b>. Naam alag likha ho to admin Site Settings → Partner pages mein theek kar le.` : ''}</div>`;
+    h += `<div class="err">No records were found for “${esc(p.partner)}”. Add this partner to an investment or vehicle share in Diamond Car Zone.${names ? ` Available partner names: <b>${names}</b>. If the name differs, update it under Site Settings → Partner Pages.` : ''}</div>`;
   }
   if (found && cards.length) h += `<div class="grid g3" style="margin-bottom:18px">${cards.map((c) => kpi(c[1], money(c[2]), c[3], c[4])).join('')}</div>`;
   if (found && f.has('cars')) {
     const rows = S.cars.map((d) => ({ d, c: L.carCalc(d) })).map((x) => ({ ...x, s: x.c.shares.find((s) => mine(s.person)) })).filter((x) => x.s)
       .sort((a, b) => String(b.d.deal_date).localeCompare(String(a.d.deal_date)));
     const used = rows.reduce((t, x) => t + x.s.stake, 0), earn = rows.reduce((t, x) => t + (x.c.sold ? x.s.amount : 0), 0);
-    h += card('Gariyan jin mein is ka hissa hai', rows.length ? tbl(
+    h += card('Partner Vehicles', rows.length ? tbl(
       `<th>Gaari</th><th>Status</th><th class="num">Uska lagaya</th>${f.has('pct') ? '<th class="num">Hissa %</th>' : ''}<th class="num">Uska profit</th>`,
-      rows.map((x) => `<tr><td>${esc(carLabel(x.d))}<div class="muted" style="font-size:12px">${fmtDate(x.d.deal_date)}</div></td><td>${x.c.sold ? 'Bik gayi' : 'Stock mein'}</td><td class="num">${fmt(x.s.stake)}</td>${f.has('pct') ? `<td class="num">${fmt(x.s.percent)}%</td>` : ''}<td class="num ${x.c.sold ? sign(x.s.amount) : 'muted'}" style="font-weight:700">${x.c.sold ? fmt(x.s.amount) : '–'}</td></tr>`).join(''),
+      rows.map((x) => `<tr><td>${esc(carLabel(x.d))}<div class="muted" style="font-size:12px">${fmtDate(x.d.deal_date)}</div></td><td>${x.c.sold ? 'Sold' : 'In Stock'}</td><td class="num">${fmt(x.s.stake)}</td>${f.has('pct') ? `<td class="num">${fmt(x.s.percent)}%</td>` : ''}<td class="num ${x.c.sold ? sign(x.s.amount) : 'muted'}" style="font-weight:700">${x.c.sold ? fmt(x.s.amount) : '–'}</td></tr>`).join(''),
       `<tr><td colspan="2">Total (${rows.length})</td><td class="num">${fmt(used)}</td>${f.has('pct') ? '<td></td>' : ''}<td class="num">${fmt(earn)}</td></tr>`,
-    ) : emptyBox('Abhi koi gaari nahi', 'Is partner ka hissa kisi gaari mein add hoga to yahan nazar aayega.'));
+    ) : emptyBox('No Vehicles Yet', 'Vehicles assigned to this partner will appear here.'));
   }
   const logCard = (title, list, dk) => {
     const l = list.filter((x) => mine(x.partner_name)).sort((a, b) => String(b[dk]).localeCompare(String(a[dk])));
     const tot = l.reduce((t, x) => t + num(x.amount), 0);
     return card(title, l.length ? tbl('<th>Date</th><th class="num">Amount</th><th>Note</th>',
       l.map((x) => `<tr><td style="white-space:nowrap">${fmtDate(x[dk])}</td><td class="num" style="font-weight:700">${fmt(x.amount)}</td><td class="desc">${esc(x.note || '')}</td></tr>`).join(''),
-      `<tr><td>Total (${l.length})</td><td class="num">${fmt(tot)}</td><td></td></tr>`) : emptyBox('Abhi kuch nahi', 'Is partner ki koi entry nahi mili.'));
+      `<tr><td>Total (${l.length})</td><td class="num">${fmt(tot)}</td><td></td></tr>`) : emptyBox('No Records Yet', 'No entries were found for this partner.'));
   };
-  if (found && f.has('invest_log')) h += logCard('Investment: kab kitne diye', S.invHist, 'entry_date');
-  if (found && f.has('paid_log')) h += logCard('Profit payments: kab kitna diya', S.payments, 'pay_date');
+  if (found && f.has('invest_log')) h += logCard('Investment History', S.invHist, 'entry_date');
+  if (found && f.has('paid_log')) h += logCard('Profit Payment History', S.payments, 'pay_date');
   if (found && f.has('monthly')) {
     const m = new Map(), row = (ym) => { if (!m.has(ym)) m.set(ym, { ym, inv: 0, paid: 0, earned: 0 }); return m.get(ym); };
     for (const x of S.invHist) if (mine(x.partner_name) && x.entry_date) row(String(x.entry_date).slice(0, 7)).inv += num(x.amount);
     for (const x of S.payments) if (mine(x.partner_name) && x.pay_date) row(String(x.pay_date).slice(0, 7)).paid += num(x.amount);
     for (const d of S.cars) { const c = L.carCalc(d), s = c.sold && c.shares.find((q) => mine(q.person)); if (s) row(String(d.sale_date || d.deal_date).slice(0, 7)).earned += s.amount; }
     const l = [...m.values()].sort((a, b) => (a.ym < b.ym ? 1 : -1));
-    h += card('Mahine ba mahine', l.length ? tbl('<th>Month</th><th class="num">Investment</th><th class="num">Profit bana</th><th class="num">Profit diya</th>',
-      l.map((r) => `<tr><td>${esc(L.monthLabel(r.ym))}</td><td class="num">${r.inv ? fmt(r.inv) : '–'}</td><td class="num">${r.earned ? fmt(r.earned) : '–'}</td><td class="num">${r.paid ? fmt(r.paid) : '–'}</td></tr>`).join('')) : emptyBox('Abhi kuch nahi', 'Mahine-wise hisab yahan aayega.'));
+    h += card('Monthly Summary', l.length ? tbl('<th>Month</th><th class="num">Investment</th><th class="num">Profit Earned</th><th class="num">Profit Paid</th>',
+      l.map((r) => `<tr><td>${esc(L.monthLabel(r.ym))}</td><td class="num">${r.inv ? fmt(r.inv) : '–'}</td><td class="num">${r.earned ? fmt(r.earned) : '–'}</td><td class="num">${r.paid ? fmt(r.paid) : '–'}</td></tr>`).join('')) : emptyBox('No Records Yet', 'Monthly totals will appear here.'));
   }
   if (f.has('note') && p.note) h += card('Note', `<div class="card-b" style="white-space:pre-wrap">${esc(p.note)}</div>`);
-  if (found && feat('xlsx')) h += `<div class="page-actions"><button class="btn" data-act="partner-stmt" data-name="${esc(me.name)}">Statement (WhatsApp ke liye)</button></div>`;
+  if (found && feat('xlsx')) h += `<div class="page-actions"><button class="btn" data-act="partner-stmt" data-name="${esc(me.name)}">Partner Statement</button></div>`;
   return h;
 }
 
@@ -2106,7 +2106,7 @@ function partnerSettingsHTML() {
     <div class="sec-t">Is page par kya kya dikhana hai</div>
     <div class="perm-pages">${PT_FIELDS.map(([k, t]) => `<label class="perm-pg" style="display:block"><input type="checkbox" name="pf_${i}_${k}" ${(p.fields || []).includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>
     <div class="field" style="margin-top:10px"><label>Note (upar “Note / khaas baat” tick ho to dikhega)</label><textarea class="input" name="pnote_${i}" rows="2">${esc(p.note || '')}</textarea></div>
-    <button type="button" class="btn sm danger" data-act="ptn-del" data-i="${i}">Ye partner page hata dein</button>
+    <button type="button" class="btn sm danger" data-act="ptn-del" data-i="${i}">Remove Partner Page</button>
   </div>`).join('');
   return `<section class="card" style="padding:18px;margin-bottom:16px" id="pt-settings">
     <h3 style="margin:0 0 6px">Partner pages (naya partner add karein)</h3>
@@ -2116,7 +2116,7 @@ function partnerSettingsHTML() {
       <div id="pt-err"></div>
       ${items || '<p class="hint">Abhi koi partner page nahi hai.</p>'}
       <datalist id="pt-names">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-      <div class="page-actions"><button type="button" class="btn" data-act="ptn-add">${ico('plus')} Naya partner page</button><span class="spacer"></span><button class="btn primary" type="submit">Save partner pages</button></div>
+      <div class="page-actions"><button type="button" class="btn" data-act="ptn-add">${ico('plus')} New Partner Page</button><span class="spacer"></span><button class="btn primary" type="submit">Save partner pages</button></div>
     </form>
   </section>`;
 }
@@ -2181,7 +2181,7 @@ Object.assign(ACTIONS, {
         <p class="hint" style="margin-top:0">${codeSrcLine(id)}<br>Naya code paste karein aur Save dabayein. Sirf yeh page badlega. Save se pehle code ki ghalti check hoti hai.</p>
         <textarea id="code-ta" class="input" spellcheck="false" style="width:100%;min-height:52vh;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto"></textarea>
         <p id="code-err" style="color:var(--out);margin:8px 0 0"></p>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><select id="code-hist" class="input" style="max-width:280px"><option value="">Purane versions…</option></select><button type="button" class="btn sm" data-act="code-load-ver">Yeh version lo</button></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><select id="code-hist" class="input" style="max-width:280px"><option value="">Purane versions…</option></select><button type="button" class="btn sm" data-act="code-load-ver">Load This Version</button></div>
       </div>
       <div class="modal-f"><button type="button" class="btn" data-act="code-copy">Copy code</button><button type="button" class="btn" data-act="code-reset" data-page="${esc(id)}">Restore Original</button><button type="button" class="btn primary" data-act="code-save" data-page="${esc(id)}">Save</button></div>`, true);
     $('#code-ta').value = K.CODE.current[id] || '';
@@ -2964,7 +2964,7 @@ function carsTable() {
       <td class="num" style="white-space:nowrap;${r.days > 60 ? 'color:var(--out);font-weight:700' : ''}">${r.days} din</td>
       <td>${r.c.shares.length ? r.c.shares.map((s) => `<div class="hint">${esc(s.person)}: ${s.percent}%</div>`).join('') : '<span class="muted">–</span>'}</td>${acts(r)}</tr>`).join('');
     unsoldHtml = `<div class="tbl-wrap"><table class="tbl">
-      <thead><tr><th class="num">S No</th><th>Date</th><th>Vehicle</th><th class="num">Purchased (PKR)</th><th class="num">Other expense</th><th class="num">Final amount</th><th class="num">Paid</th><th class="num">Baqi dena</th><th class="num">Stock mein</th><th>Share (partners)</th><th></th></tr></thead>
+      <thead><tr><th class="num">S No</th><th>Date</th><th>Vehicle</th><th class="num">Purchased (PKR)</th><th class="num">Other expense</th><th class="num">Final amount</th><th class="num">Paid</th><th class="num">Baqi dena</th><th class="num">In Stock</th><th>Share (partners)</th><th></th></tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><td colspan="3">Total (${unsold.length})</td><td class="num">${fmt(t.p)}</td><td class="num">${fmt(t.e)}</td><td class="num">${fmt(t.f)}</td><td class="num">${fmt(t.paid)}</td><td class="num">${fmt(t.due)}</td><td></td><td></td><td></td></tr></tfoot></table></div>`;
   }
@@ -3073,13 +3073,13 @@ function profitCard(ps) {
       <td class="num ${signCls(p.earned)}">${fmt(p.earned)}</td>
       <td class="num">${fmt(p.paid)}</td>
       <td class="num" style="font-weight:700;color:${p.remaining > 0 ? 'var(--out)' : 'inherit'}">${fmt(p.remaining)}</td>
-      <td class="act">${stmtBtn(p.name)}${canEdit() ? ` <button class="btn sm" data-act="pay-add" data-name="${esc(p.name)}">${ico('plus')} Profit diya</button>` : ''}</td></tr>`).join('');
+      <td class="act">${stmtBtn(p.name)}${canEdit() ? ` <button class="btn sm" data-act="pay-add" data-name="${esc(p.name)}">${ico('plus')} Profit Paid</button>` : ''}</td></tr>`).join('');
     body = `<div class="tbl-wrap"><table class="tbl">
       <thead><tr><th>Partner</th><th class="num">Earned</th><th class="num">Paid</th><th class="num">Remaining</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr><td>Total</td><td class="num">${fmt(t.earned)}</td><td class="num">${fmt(t.paid)}</td><td class="num">${fmt(t.remaining)}</td><td></td></tr></tfoot></table></div>`;
   }
-  return `<section class="card"><div class="card-h"><h2>Partner profit</h2>${S.payErr || !canEdit() ? '' : `<button class="btn sm" data-act="pay-add">${ico('plus')} Profit diya</button>`}</div>${body}</section>`;
+  return `<section class="card"><div class="card-h"><h2>Partner profit</h2>${S.payErr || !canEdit() ? '' : `<button class="btn sm" data-act="pay-add">${ico('plus')} Profit Paid</button>`}</div>${body}</section>`;
 }
 
 function partnerStatement(name) {
@@ -3095,7 +3095,7 @@ function partnerStatement(name) {
     `Cars mein laga hua: ${r(p.used)}`,
     `Bacha hua (Saved): ${r(p.saved)}`,
     '',
-    `Profit bana (Earned): ${r(p.earned)}`,
+    `Profit Earned: ${r(p.earned)}`,
     `Profit mil chuka (Paid): ${r(p.paid)}`,
     `Profit baqi (Remaining): ${r(p.remaining)}`,
   ].join('\n');
@@ -3124,7 +3124,7 @@ function listCard(title, err, list, dateKey, kind) {
 
 const historyCard = () => listCard('Partner investment history', S.invErr, S.invHist, 'entry_date', 'inv');
 
-const paymentsCard = () => listCard('Profit payments (Profit diya)', S.payErr, S.payments, 'pay_date', 'pay');
+const paymentsCard = () => listCard('Profit payments (Profit Paid)', S.payErr, S.payments, 'pay_date', 'pay');
 
 function monthlyBizCard() {
   const list = L.monthlyBiz(S.invHist, S.payments, S.cars);
@@ -3154,7 +3154,7 @@ function entryFormModal({ kind, id, name = '' }) {
   const rem = !isInv && nm ? bizStats().partners.find((p) => p.key === L.pKey(nm)) : null;
   const names = partnerNames();
   modal(`<form data-form="${isInv ? 'invest' : 'payment'}" data-id="${esc(id || '')}" novalidate autocomplete="off">
-    ${modalHead(isInv ? (x ? 'Edit investment' : 'Add investment') : (x ? 'Edit profit payment' : 'Profit diya'))}
+    ${modalHead(isInv ? (x ? 'Edit investment' : 'Add investment') : (x ? 'Edit profit payment' : 'Profit Paid'))}
     <div class="modal-b">
       <div id="f-err"></div>
       <div class="field"><label for="i-name">Partner name <span class="req">*</span></label><input class="input" id="i-name" name="pname" list="inv-names" value="${esc(nm)}" placeholder="e.g. Wahab"><datalist id="inv-names">${names.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
@@ -3355,7 +3355,7 @@ function carView(id) {
         ['Sale date', d.sale_date ? fmtDate(d.sale_date) : '–'],
         ...(saleDueDate ? [['Baqi sale payment ki due date', fmtDate(saleDueDate)]] : []),
         ['Profit', c.sold ? fmt(c.profit) : '–', c.sold ? signCls(c.profit) : ''],
-        ...(c.sold ? [] : [['Stock mein', `${d.days} din`]]),
+        ...(c.sold ? [] : [['In Stock', `${d.days} din`]]),
       ])}
       ${c.shares.length ? `<div class="hint" style="margin:14px 0 4px;font-weight:600">PROFIT SHARE</div>${kv(c.shares.map((s) => [`${esc(s.person)} (${s.percent}%)`, c.sold ? L.fmt0(s.amount) : '–']))}` : ''}
       ${carPayBlock(d, 'purchase')}
@@ -3919,7 +3919,7 @@ function permSummary(u) {
   if (u.access === 'cars_view') return '<div class="hint" style="margin-top:4px">Diamond Car Zone – sirf dekhna</div>';
   const p = u.perms || {}, off = PERM_KEYS.filter((k) => p[k] === false), hide = Array.isArray(p.hide) ? p.hide : [];
   const line = (t) => `<div class="hint" style="margin-top:4px">${t}</div>`;
-  let h = line(off.length ? `Band: ${off.map((k) => PERM_LABEL[k]).join(', ')}` : 'Poora access (add / edit / delete / export)');
+  let h = line(off.length ? `Band: ${off.map((k) => PERM_LABEL[k]).join(', ')}` : 'Full Access (add / edit / delete / export)');
   if (hide.length) h += line(`Chhupe pages: ${hide.map((id) => esc(routeName(id))).join(', ')}`);
   if (p.home) h += line(`Pehla page: ${esc(routeName(p.home))}`);
   return h;
@@ -3934,9 +3934,9 @@ function permFields(u = {}) {
     <span class="hint">“Sirf dekhna” wala user aap ka poora Diamond Car Zone dekh sakta hai, lekin kuch badal nahi sakta aur baqi pages nahi dekh sakta.</span></div>
   <div id="perm-box">
     <div class="page-actions" style="margin:0 0 10px"><span class="hint">Jaldi set karein:</span>
-      <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Poora access</button>
-      <button type="button" class="btn sm" data-act="perm-preset" data-p="entry">Sirf entry daalna</button>
-      <button type="button" class="btn sm" data-act="perm-preset" data-p="view">Sirf apna data dekhna</button></div>
+      <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
+      <button type="button" class="btn sm" data-act="perm-preset" data-p="entry">Add Entries Only</button>
+      <button type="button" class="btn sm" data-act="perm-preset" data-p="view">View Own Data Only</button></div>
     <div class="sec-t">Kya kar sakta hai</div>${PERM_KEYS.map(ck).join('')}
     <div class="sec-t" style="margin-top:14px">Kaun se pages dikhein</div>
     <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || isNew ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
