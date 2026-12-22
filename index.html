@@ -2386,9 +2386,9 @@ function dashboardPage() {
   const recent = Array.isArray(S.recentActivity) ? S.recentActivity.slice(0, 5) : [];
   const stockCount = Array.isArray(S.cars) ? S.cars.filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length : 0;
   const pendingLoanTotal = num(rec.total) + num(ret.total);
-  const canAddExpense = canModule('exp_inc', 'add');
-  const canAddLoan = canModule('loans', 'add');
-  const canAddCar = canModule('cars', 'add') && !isViewer();
+  const canAddExpense = !permHidden('transactions') && canModule('exp_inc', 'add');
+  const canAddLoan = !permHidden('loans') && canModule('loans', 'add');
+  const canAddCar = !permHidden('cars') && canModule('cars', 'add') && !isViewer();
   const actions = [
     canAddExpense ? '<button class="dash-action dash-action-primary" data-act="add-entry" data-direction="out"><span class="dash-action-icon">＋</span><span><b>Add Expense</b><small>Record a new expense</small></span></button>' : '',
     canAddLoan ? '<button class="dash-action" data-act="loan-add" data-side="given"><span class="dash-action-icon">↗</span><span><b>Add Loan</b><small>Record a loan entry</small></span></button>' : '',
