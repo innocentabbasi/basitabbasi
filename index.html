@@ -1218,6 +1218,7 @@ async function loadAll() {
     </div>
   </div>`;
   try {
+    await hkFlushRestQueue();
     await hkSyncPendingTxns();
     const queueKey = 'hk-pending-txns-' + S.user.id;
     let queued = [];
@@ -4900,6 +4901,96 @@ async password(form) {
   function idbPut(k, v) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(v, k); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }); }
   function hkCacheClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () {}); }
 
+  // Durable, user-scoped queue for every Supabase REST mutation (not only transactions).
+  var HK_REST_QUEUE_PREFIX = 'hk-rest-queue-';
+  function hkRestQueueKey() { var s = hkStoredSession(); return HK_REST_QUEUE_PREFIX + (s && s.user ? s.user.id : 'anonymous'); }
+  async function hkRestQueueRead() { try { return (await idbGet(hkRestQueueKey())) || []; } catch (e) { return []; } }
+  async function hkRestQueueWrite(q) { await idbPut(hkRestQueueKey(), q); }
+  function hkUuid() { return crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); }
+  function hkTableFromUrl(url) { try { return new URL(url).pathname.split('/').pop(); } catch (e) { return ''; } }
+  function hkConflictKey(table) { return table === 'app_settings' ? 'key' : table === 'page_code' ? 'page_id' : 'id'; }
+  function hkPayloadRows(body) { if (Array.isArray(body)) return body; return body && typeof body === 'object' ? [body] : []; }
+  function hkFilterMatch(row, url) {
+    var u = new URL(url);
+    for (var pair of u.searchParams.entries()) {
+      var k = pair[0], v = pair[1];
+      if (['select','order','limit','offset','on_conflict'].includes(k) || k.startsWith('columns')) continue;
+      var at = v.indexOf('.'); if (at < 0) continue;
+      var op = v.slice(0, at), val = v.slice(at + 1), actual = row[k];
+      if (op === 'eq' && String(actual == null ? '' : actual) !== val) return false;
+      if (op === 'neq' && String(actual == null ? '' : actual) === val) return false;
+      if (op === 'is' && (val === 'null' ? actual != null : val === 'true' ? actual !== true : actual !== false)) return false;
+      if (op === 'in') { var choices = val.replace(/^\\(|\\)$/g, '').split(',').map(function (x) { return x.replace(/^"|"$/g, ''); }); if (!choices.includes(String(actual))) return false; }
+      if (op === 'gt' && !(actual > val)) return false;
+      if (op === 'gte' && !(actual >= val)) return false;
+      if (op === 'lt' && !(actual < val)) return false;
+      if (op === 'lte' && !(actual <= val)) return false;
+    }
+    return true;
+  }
+  function hkApplyQueuedMutation(rows, item, targetUrl) {
+    if (item.table !== hkTableFromUrl(targetUrl)) return rows;
+    var bodyRows = hkPayloadRows(item.body), matched = rows.filter(function (r) { return hkFilterMatch(r, item.url); });
+    if (item.method === 'POST') {
+      bodyRows.forEach(function (r) {
+        var key = hkConflictKey(item.table), at = rows.findIndex(function (x) { return x[key] != null && String(x[key]) === String(r[key]); });
+        if (at >= 0) rows[at] = Object.assign({}, rows[at], r); else rows.push(r);
+      });
+    } else if (item.method === 'PATCH') {
+      rows = rows.map(function (r) { return hkFilterMatch(r, item.url) ? Object.assign({}, r, bodyRows[0] || {}) : r; });
+    } else if (item.method === 'DELETE') {
+      rows = rows.filter(function (r) { return !hkFilterMatch(r, item.url); });
+    }
+    return rows;
+  }
+  async function hkQueueRestMutation(url, method, headers, bodyText) {
+    var session = hkStoredSession(), uid = session && session.user && session.user.id;
+    if (!uid) return offlineErr();
+    var table = hkTableFromUrl(url), body = null;
+    try { body = bodyText ? JSON.parse(bodyText) : null; } catch (e) { return offlineErr(); }
+    var rows = hkPayloadRows(body), conflict = hkConflictKey(table);
+    if (method === 'POST' && ['transactions','categories','car_deals','partner_invest_log','partner_profit_paid','car_payments','activity_log','profiles'].includes(table)) {
+      rows.forEach(function (r) { if (!r.id) r.id = hkUuid(); if (!r.user_id && table !== 'profiles') r.user_id = uid; });
+      body = Array.isArray(body) ? rows : (rows[0] || body);
+      var u = new URL(url); u.searchParams.set('on_conflict', conflict); url = u.toString();
+      var prefer = headers.get('Prefer') || ''; if (!/resolution=merge-duplicates/.test(prefer)) headers.set('Prefer', (prefer ? prefer + ',' : '') + 'resolution=merge-duplicates');
+    }
+    var item = { id: hkUuid(), uid: uid, table: table, method: method, url: url, headers: Array.from(headers.entries()).filter(function (x) { return x[0].toLowerCase() !== 'authorization'; }), body: body, queued_at: Date.now() };
+    var q = await hkRestQueueRead(); q.push(item); await hkRestQueueWrite(q);
+    showOffline(Date.now());
+    var resultRows = rows.map(function (r) { return Object.assign({}, r); });
+    if (method === 'PATCH' || method === 'DELETE') {
+      var u2 = new URL(url);
+      resultRows = resultRows.filter(function (r) { return hkFilterMatch(r, url); });
+      if (method === 'PATCH') resultRows = resultRows.map(function (r) { return Object.assign({}, r, rows[0] || {}); });
+    }
+    var preferHeader = headers.get('Prefer') || '';
+    if (!/return=representation/.test(preferHeader)) return new Response(null, { status: method === 'POST' ? 201 : 204 });
+    var accept = headers.get('Accept') || '';
+    var payload = /vnd\\.pgrst\\.object\\+json/i.test(accept) ? (resultRows[0] || null) : resultRows;
+    return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  async function hkFlushRestQueue() {
+    if (!navigator.onLine) return { synced: 0, pending: (await hkRestQueueRead()).length };
+    var session = hkStoredSession(); if (!session || !session.access_token) return { synced: 0, pending: (await hkRestQueueRead()).length };
+    var q = await hkRestQueueRead(), remaining = [], synced = 0;
+    for (var item of q) {
+      if (item.uid !== session.user.id) { remaining.push(item); continue; }
+      var headers = new Headers(item.headers || []);
+      headers.set('Authorization', 'Bearer ' + session.access_token);
+      headers.set('apikey', SUPABASE_KEY);
+      var body = item.body == null ? undefined : JSON.stringify(item.body);
+      try {
+        var response = await fetch(item.url, { method: item.method, headers: headers, body: body });
+        if (!response.ok) { item.last_error = 'HTTP ' + response.status; remaining.push(item); if (response.status === 401 || response.status === 403) break; }
+        else synced++;
+      } catch (e) { item.last_error = String(e && e.message || e); remaining.push(item); break; }
+    }
+    await hkRestQueueWrite(remaining);
+    if (synced && !remaining.length) store.set('hk-last-sync-' + session.user.id, new Date().toISOString());
+    return { synced: synced, pending: remaining.length };
+  }
+
   var bar = null, offlineShown = false, oldest = 0;
   function barEl() {
     if (bar) return bar;
@@ -4941,17 +5032,23 @@ async password(form) {
     }, 8000);
   });
 
-  var offlineErr = function () { return new Response(JSON.stringify({ message: 'Internet nahi hai: offline mode mein save ya badlav nahi ho sakta.' }), { status: 503, headers: { 'Content-Type': 'application/json' } }); };
+  var offlineErr = function () { return new Response(JSON.stringify({ message: 'Offline queue could not save this change. Please keep the app open and retry.' }), { status: 503, headers: { 'Content-Type': 'application/json' } }); };
 
   async function hkFetch(input, init) {
     init = init || {};
     var url = typeof input === 'string' ? input : input.url;
     var method = String(init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
     if (url.indexOf('/rest/v1/') < 0) return fetch(input, init);
+    var h = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined));
     if (method !== 'GET' && method !== 'HEAD') {
-      try { return await fetch(input, init); } catch (e) { if (url.indexOf('/rest/v1/rpc/') >= 0 || true) return offlineErr(); }
+      var bodyText = init.body;
+      if (bodyText == null && typeof input !== 'string' && input.clone) { try { bodyText = await input.clone().text(); } catch (e) {} }
+      if (navigator.onLine) {
+        try { return await fetch(input, init); } catch (e) { /* queue below */ }
+      }
+      try { return await hkQueueRestMutation(url, method, h, typeof bodyText === 'string' ? bodyText : bodyText == null ? '' : String(bodyText)); }
+      catch (e) { console.error('Offline mutation queue failed', e); return offlineErr(); }
     }
-    var h = new Headers(init.headers || {});
     var savedSession = hkStoredSession();
     var cacheScope = savedSession && savedSession.user ? savedSession.user.id : 'anonymous';
     var key = cacheScope + '|' + method + '|' + url + '|' + (h.get('range') || '') + '|' + (h.get('accept') || '') + '|' + (h.get('prefer') || '');
