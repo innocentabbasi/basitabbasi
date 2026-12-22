@@ -5164,7 +5164,7 @@ async password(form) {
   /* ---------- loader: runs the fixed core, then every page ---------- */
   var L = new Function(src('logic'))();
   var K = Object.create(null); // shared registry: every chunk reads/writes the app's names through it
-  Object.assign(K, { L: L, SUPABASE_URL: SUPABASE_URL, SUPABASE_KEY: SUPABASE_KEY, hkFetch: hkFetch, hkCacheClear: hkCacheClear, hkStoredSession: hkStoredSession });
+  Object.assign(K, { L: L, SUPABASE_URL: SUPABASE_URL, SUPABASE_KEY: SUPABASE_KEY, hkFetch: hkFetch, hkCacheClear: hkCacheClear, hkStoredSession: hkStoredSession, hkFlushRestQueue: hkFlushRestQueue, hkRestQueueRead: hkRestQueueRead });
 
   async function getRows() {
     var out = {};
