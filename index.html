@@ -2284,8 +2284,13 @@ sb.auth.onAuthStateChange((event) => {
   if (!window.__hkRetrySyncTimer) window.__hkRetrySyncTimer = setInterval(async () => {
     if (!S.user || !navigator.onLine || S.ui.syncing || $('#modal-root .modal')) return;
     let pending = 0; try { pending = JSON.parse(localStorage.getItem('hk-pending-txns-' + S.user.id) || '[]').length; } catch {}
-    if (!pending) return;
-    try { const r = await hkSyncPendingTxns({ refresh: true }); if (r.conflict) await loadAll(); } catch (e) { console.warn('Background sync retry failed', e); }
+    let restPending = []; try { restPending = await hkRestQueueRead(); } catch {}
+    if (!pending && !restPending.length) return;
+    try {
+      const rest = await hkFlushRestQueue();
+      const r = await hkSyncPendingTxns({ refresh: true });
+      if (r.conflict || rest.synced) await loadAll();
+    } catch (e) { console.warn('Background sync retry failed', e); }
   }, 20000);
 })();
 </script>
@@ -4725,9 +4730,11 @@ Object.assign(FORMS, {
 Object.assign(ACTIONS, {
   async 'sync-now'() {
     if (!navigator.onLine) throw new Error('Sync Now ke liye internet connection zaroori hai.');
+    const restResult = await hkFlushRestQueue();
     const result = await hkSyncPendingTxns({ refresh: true });
     await loadAll();
     if (result.conflict) toast('Kuch offline edits mein conflict hai. Dono versions dekh kar faisla karein.', 'error');
+    else if (restResult.pending) toast(restResult.pending + ' changes are still waiting to sync.', 'error');
     else if (result.pending) toast(result.pending + ' entries abhi sync hona baqi hain. Internet check karke dobara try karein.', 'error');
     else toast(result.synced ? result.synced + ' offline entries synced. Latest data refresh ho gaya.' : 'Latest data refresh ho gaya. Koi pending entry nahi.');
   },
@@ -4745,7 +4752,6 @@ Object.assign(ACTIONS, {
     modal(`<div>${modalHead('Clear All Data')}<div class="modal-b"><p>Are You Sure? All Data Will Be Deleted</p><p class="hint">Your login, profile, settings and app configuration will be kept.</p></div><div class="modal-f"><button type="button" class="btn" data-act="close-modal">Cancel</button><button type="button" class="btn danger" data-act="confirm-clear-all">Delete</button></div></div>`);
   },
   async 'confirm-clear-all'() {
-    if (!navigator.onLine) throw new Error('Clear All Data requires an internet connection. Please connect and try again.');
     if (isViewer() || !can('delete')) throw new Error('Your account does not have permission to clear data.');
     const uid = S.user.id;
     const tasks = [
