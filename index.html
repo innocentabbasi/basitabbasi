@@ -4032,7 +4032,7 @@ function permFields(u = {}) {
   const isNew = !u.id;
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
-  const ds = p.data_sources || {};
+  const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
   const sourceField = (key, label, help) => `<div class="field"><label for="ds-${key}">${label}</label><select class="input" id="ds-${key}" name="ds_${key}"><option value="new_data" ${ds[key] === 'admin_data' ? '' : 'selected'}>New Data — user apna alag data manage kare</option><option value="admin_data" ${ds[key] === 'admin_data' ? 'selected' : ''}>Admin Data — sirf Admin ka data dekhe (view only)</option></select><span class="hint">${help}</span></div>`;
   return `<div class="sec-t">Har module ka Data Access</div>
     ${sourceField('exp_inc','Exp & Inc','Admin Data select karne par Admin ki entries sirf dekhi ja sakengi.')}
