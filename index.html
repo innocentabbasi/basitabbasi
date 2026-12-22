@@ -4032,9 +4032,14 @@ function permFields(u = {}) {
   const isNew = !u.id;
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
-  return `<div class="field"><label for="a-access">Account mode (user kis tarah ka account use karega?)</label>
-    <select class="input" id="a-access" name="access"><option value="full" ${u.access === 'cars_view' ? '' : 'selected'}>Normal account – apna alag hisaab, pages neeche select karein</option><option value="cars_view" ${u.access === 'cars_view' ? 'selected' : ''}>Abdul Wahab – partner report only (view only)</option></select>
-    <span class="hint">Normal account: neeche selected pages aur permissions apply hongi. Abdul Wahab partner report: sirf uski partner report khulegi; add/edit/delete band rahenge.</span></div>
+  const ds = p.data_sources || {};
+  const sourceField = (key, label, help) => `<div class="field"><label for="ds-${key}">${label}</label><select class="input" id="ds-${key}" name="ds_${key}"><option value="new_data" ${ds[key] === 'admin_data' ? '' : 'selected'}>New Data — user apna alag data manage kare</option><option value="admin_data" ${ds[key] === 'admin_data' ? 'selected' : ''}>Admin Data — sirf Admin ka data dekhe (view only)</option></select><span class="hint">${help}</span></div>`;
+  return `<div class="sec-t">Har module ka Data Access</div>
+    ${sourceField('exp_inc','Exp & Inc','Admin Data select karne par Admin ki entries sirf dekhi ja sakengi.')}
+    ${sourceField('loans','Loan','Loan records ka source alag select karein.')}
+    ${sourceField('cars','Diamond Car Zone','Cars, payments aur partner records ka source.')}
+    ${sourceField('categories','Categories','Categories ka source select karein.')}
+    <div class="hint" style="margin:8px 0 14px">New Data mein user ke apne records alag rehte hain. Admin Data mein database bhi add, edit aur delete rokta hai.</div>
   <div id="perm-box">
     <div class="page-actions" style="margin:0 0 10px"><span class="hint">Jaldi set karein:</span>
       <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
@@ -4066,6 +4071,7 @@ function readPerms(form) {
   if (perms.edit === false) perms.delete = false;
   perms.hide = permPages().filter((x) => !fd.has(`pg_${x.id}`)).map((x) => x.id);
   perms.cards_hide = ['total_balance','pending_loans','cars_stock','recent_activity'].filter(k => !fd.has('card_' + k));
+  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.get('ds_' + k) === 'admin_data' ? 'admin_data' : 'new_data']));
   const home = String(fd.get('home') || '');
   if (home && !perms.hide.includes(home) && permPages().some((x) => x.id === home)) perms.home = home;
   return perms;
