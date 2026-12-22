@@ -1078,7 +1078,7 @@ const canModule = (module, action) => isAdmin() || moduleDataSource(module) !== 
 const can = (k) => isAdmin() || !(moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data');
 
 const permHidden = (id) => !isAdmin() && Array.isArray(userPerms().hide) && userPerms().hide.includes(id);
-const permCardHidden = (id) => !isAdmin() && Array.isArray(userPerms().cards_hide) && userPerms().cards_hide.includes(id);
+const permCardHidden = () => false;
 
 const PERM_ACTS = {
   add: /^(add-entry|cat-quick-add|car-add|loan-add|inv-add|pay-add|cpay-add|cat-add)$/,
@@ -4042,27 +4042,24 @@ function permFields(u = {}) {
   const isNew = !u.id;
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
   const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
-  const sourceField = (key, label) => {
+  const dataKeys = { transactions: 'exp_inc', loans: 'loans', cars: 'cars', categories: 'categories' };
+  const sourceField = (key) => {
     const admin = ds[key] === 'admin_data';
-    return `<div class="perm-row" style="align-items:center"><span><b>${label}</b><small>Data kis ka dikhana hai?</small></span><label class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</label><label class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</label></div>`;
+    return `<span class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</span><span class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</span>`;
   };
   return `<section class="card" style="margin:12px 0"><div class="card-h"><h2>Access — tamam modules ek jagah</h2></div><div class="card-b">
-    <div class="sec-t">Module Data Access</div>
-    ${sourceField('exp_inc','Exp & Inc')}
-    ${sourceField('loans','Loan')}
-    ${sourceField('cars','Diamond Car Zone')}
-    ${sourceField('categories','Categories')}
-    <div class="hint" style="margin:8px 0 14px">Admin View = Admin ka data sirf dekh sakta hai. New Data = user apna data add, edit aur delete kar sakta hai. Har module mein ek option select rakhein.</div>
-    <div class="sec-t">Kaun se pages / modules dikhein</div>
-    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || (isNew && !['summary','transactions','loans','settings'].includes(x.id)) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
-    <div class="sec-t" style="margin-top:14px">Dashboard cards</div>
-    <div class="perm-pages">${[['total_balance','Total Balance'],['pending_loans','Pending Loans'],['cars_stock','Cars in Stock'],['recent_activity','Recent Activity']].map(([k,t]) => `<label class="perm-pg"><input type="checkbox" name="card_${k}" ${(p.cards_hide || []).includes(k) || isNew ? '' : 'checked'}> ${t}</label>`).join('')}</div>
-    <div class="hint">New Data select karne par user ko us module ke tamam normal actions milte hain. Admin View mein sirf dekhne ki ijazat hoti hai.</div>
+    <div class="sec-t">Modules / Pages Access</div>
+    <div class="hint" style="margin:6px 0 12px">Pehla checkbox module ko On/Off karta hai. On karne ke baad data wale modules mein Admin View ya New Data select karein. Dashboard hamesha visible rahega.</div>
+    <div class="perm-pages">${pages.map((x) => {
+      const enabled = !hide.includes(x.id) && !(isNew && !['summary','transactions','loans','settings'].includes(x.id));
+      const key = dataKeys[x.id];
+      return `<div class="perm-row" style="align-items:center;gap:10px"><label class="perm-pg" style="flex:1;min-width:145px"><input type="checkbox" name="pg_${x.id}" ${enabled ? 'checked' : ''}> <b>${esc(rLabel(x))}</b></label>${key ? sourceField(key) : '<small class="muted">Page access only</small>'}</div>`;
+    }).join('')}</div>
+    <div class="hint" style="margin-top:12px">New Data = user apna data add, edit aur delete kar sakta hai. Admin View = sirf Admin ka data dekh sakta hai; koi change nahi kar sakta. Summary, Recycle Bin aur Settings jaise pages ka apna alag data source nahi hota.</div>
     <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
       <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
   </div></section>`;
 }
-
 function syncPermBox(form) {
   if (!form) return;
   const box = form.querySelector('#perm-box'), acc = form.elements.access;
@@ -4074,8 +4071,7 @@ function syncPermBox(form) {
 function readPerms(form) {
   const fd = new FormData(form), perms = {};
   perms.hide = permPages().filter((x) => !fd.has(`pg_${x.id}`)).map((x) => x.id);
-  perms.cards_hide = ['total_balance','pending_loans','cars_stock','recent_activity'].filter(k => !fd.has('card_' + k));
-  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data']));
+  perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data', k]).map(([mode,k]) => [k, mode]));
   const home = String(fd.get('home') || '');
   if (home && !perms.hide.includes(home) && permPages().some((x) => x.id === home)) perms.home = home;
   return perms;
