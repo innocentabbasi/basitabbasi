@@ -913,7 +913,8 @@ const ICONS = {
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
 const ROUTES = [
-  { id: 'summary', label: 'Summary', icon: 'grid', title: 'Financial Summary Dashboard' },
+  { id: 'dashboard', label: 'Dashboard', icon: 'grid', title: 'Dashboard' },
+  { id: 'summary', label: 'Summary', icon: 'chart', title: 'Financial Summary' },
   { id: 'transactions', label: 'Exp & Inc', icon: 'ledger', title: 'Total Expenditure / Income' },
   { id: 'loans', label: 'Loan Received & Return', icon: 'swap', title: 'Loan Received & Return' },
   { id: 'cars', label: 'Diamond Car Zone', icon: 'car', title: 'Diamond Car Zone' },
@@ -1026,7 +1027,8 @@ const friendlyErr = (m) => (/row-level security|permission denied/i.test(String(
 
 const KEEP = ['settings', 'admin', 'site'];
 
-const visibleRoutes = () => (isViewer() ? ROUTES.filter((x) => x.id === 'cars')
+const visibleRoutes = () => (isViewer()
+  ? ROUTES.filter((x) => x.id === 'dashboard' || x.id === 'cars' || (x.partner && x.id === 'ptabdulwahab'))
   : orderedRoutes().filter((x) => (!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]))));
 
 const rLabel = (x) => (CFG.menu[x.id] && CFG.menu[x.id].label) || x.label;
@@ -1139,8 +1141,18 @@ async function hkSyncPendingTxns({refresh=false}={}) {
   } finally { S.ui.syncing=false; }
 }
 async function loadAll() {
-  const loadingName = S.profile?.full_name || S.user?.user_metadata?.full_name || S.user?.email || '';
-  $('#app').innerHTML = `<div class="boot" style="min-height:100vh;padding:24px"><div style="text-align:center;max-width:360px"><div style="font-size:28px;font-weight:800;color:var(--brand)">Welcome${loadingName ? ', ' + esc(loadingName) : ''}</div><p class="muted" style="margin:8px 0 20px">Hisab Kitab is getting ready…</p><div class="spinner" style="margin:auto"></div></div></div>`;
+  const loadingName = S.profile?.full_name || S.user?.user_metadata?.full_name || CFG.name || S.user?.email || 'User';
+  const welcomeLogo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder">${esc(label)}</div>`;
+  S.ui.welcomeShown = true;
+  $('#app').innerHTML = `<div class="hk-welcome"><div class="hk-welcome-inner">
+    <div class="hk-welcome-logos">
+      <div class="hk-welcome-logo">${welcomeLogo(CFG.shop_logo, CFG.shop_name || 'Shop')}<div>${esc(CFG.shop_name || 'Shop')}</div></div>
+      <div class="hk-welcome-logo">${welcomeLogo(CFG.showroom_logo, CFG.showroom_name || 'Showroom')}<div>${esc(CFG.showroom_name || 'Showroom')}</div></div>
+    </div>
+    <h1 id="hk-loading-title">${esc(CFG.welcome_text || 'Welcome')}${CFG.welcome_name !== false ? ', ' + esc(loadingName) : ''}</h1>
+    <p style="color:rgba(255,255,255,.82);margin:0 0 18px">Hisab Kitab is getting ready…</p>
+    <div class="spinner" style="margin:auto;border-color:rgba(255,255,255,.25);border-top-color:#fff"></div>
+  </div></div>`;
   try {
     await hkSyncPendingTxns();
     const queueKey = 'hk-pending-txns-' + S.user.id;
@@ -1154,6 +1166,8 @@ async function loadAll() {
     if (p.error) throw p.error;
     if (c.error) throw c.error;
     S.profile = p.data;
+    const loadingTitle = $('#hk-loading-title');
+    if (loadingTitle) loadingTitle.textContent = (CFG.welcome_text || 'Welcome') + (CFG.welcome_name !== false ? ', ' + (S.profile?.full_name || loadingName) : '');
     if (S.profile?.access_until && L.todayStr() > S.profile.access_until) {
       S.profile.approved = false;
       return renderBlocked('Your access expired on ' + S.profile.access_until + '. Please contact the admin.');
@@ -1300,7 +1314,7 @@ function routeFromHash() {
 
 function shell(content) {
   const r = ROUTES.find((x) => x.id === S.route);
-  const dualBrandHeader = S.route === 'summary' && CFG.header_on !== false ? `<section class="dual-brand-header" style="${isHex(CFG.header_color) ? 'background:' + CFG.header_color : ''}"><div class="dual-brand-logo">${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo">` : '<span class="dual-brand-placeholder">Shop</span>'}<small>${esc(CFG.shop_name || 'Shop')}</small></div><div class="dual-brand-title">${esc(CFG.showroom_name || 'Showroom')}</div><div class="dual-brand-logo">${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo">` : '<span class="dual-brand-placeholder">Showroom</span>'}<small>${esc(CFG.showroom_name || 'Showroom')}</small></div></section>` : '';
+  const dualBrandHeader = (S.route === 'dashboard' || S.route === 'summary') && CFG.header_on !== false ? `<section class="dual-brand-header" style="${isHex(CFG.header_color) ? 'background:' + CFG.header_color : ''}"><div class="dual-brand-logo">${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo">` : '<span class="dual-brand-placeholder">Shop</span>'}<small>${esc(CFG.shop_name || 'Shop')}</small></div><div class="dual-brand-title">${esc(CFG.showroom_name || 'Showroom')}</div><div class="dual-brand-logo">${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo">` : '<span class="dual-brand-placeholder">Showroom</span>'}<small>${esc(CFG.showroom_name || 'Showroom')}</small></div></section>` : '';
   const nav = visibleRoutes()
     .map((x) => `<a href="#/${x.id}" class="${x.id === S.route ? 'active' : ''}" data-act="nav" title="${esc(rLabel(x))}">${routeIco(x)}<span>${esc(rLabel(x))}</span></a>`).join('');
   const name = S.profile?.full_name || S.user?.email || '';
@@ -1334,7 +1348,7 @@ function shell(content) {
 }
 
 function showWelcomeScreen() {
-  if (S.ui.welcomeShown || CFG.welcome_on === false || !S.user || !S.profile || S.route !== 'summary') return;
+  if (S.ui.welcomeShown || CFG.welcome_on === false || !S.user || !S.profile || S.route !== 'dashboard') return;
   S.ui.welcomeShown = true;
   const logo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder">${esc(label)}</div>`;
   const el = document.createElement('div');
@@ -1351,7 +1365,7 @@ function renderApp() {
   S.pendingCharts = [];
   S.builders = {};
   const views = {
-    summary: summaryPage, transactions: transactionsPage,
+    dashboard: dashboardPage, summary: summaryPage, transactions: transactionsPage,
     cars: carsPage, loans: loansPage, categories: categoriesPage, admin: adminPage, data: dmPage, site: sitePage, settings: settingsPage,
     bin: binPage, activity: activityPage,
   };
@@ -2182,10 +2196,33 @@ sb.auth.onAuthStateChange((event) => {
 })();
 </script>
 
-<script type="text/plain" id="src-manifest">{"core":[["esc","const"],["num","const"],["HIDE","let"],["MASK","const"],["fmt","fn"],["fmtc","const"],["fmtDate","fn"],["sb","const"],["S","const"],["store","const"],["$","const"],["ICONS","const"],["ico","const"],["ROUTES","const"],["toast","fn"],["modal","fn"],["closeModal","fn"],["cssVar","fn"],["applyTheme","fn"],["isDark","fn"],["summaryStartYM","fn"],["visibleCats","const"],["catMap","const"],["enrich","fn"],["expIncRows","fn"],["kindRows","fn"],["isAdmin","const"],["isViewer","const"],["canEdit","const"],["PERM_KEYS","const"],["userPerms","const"],["can","const"],["permHidden","const"],["permCardHidden","const"],["PERM_ACTS","const"],["PERM_MSG","const"],["blockedPerm","const"],["applyPerms","fn"],["friendlyErr","const"],["KEEP","const"],["visibleRoutes","const"],["rLabel","const"],["LOGIN_DOMAIN","const"],["loginName","const"],["money","const"],["download","fn"],["saveSheets","fn"],["fetchAllTxns","fn"],["loadBiz","fn"],["loadAll","fn"],["renderLogin","fn"],["renderPasswordRecovery","fn"],["renderBlocked","fn"],["routeFromHash","fn"],["shell","fn"],["renderApp","fn"],["queueChart","fn"],["drawCharts","fn"],["monthlyChartHTML","fn"],["kv","const"],["kpi","const"],["emptyBox","const"],["filterBar","fn"],["filterRows","fn"],["tableBlock","fn"],["registerResults","fn"],["refreshResults","fn"],["isStandalone","fn"],["installSteps","fn"],["logAct","fn"],["carLabel","const"],["modalHead","const"],["confirmModal","fn"],["showErr","fn"],["FORMS","const"],["ledgerAOA","fn"],["exportAll","fn"],["exportPage","fn"],["ACTIONS","const"],["CFG_DEF","const"],["COLOR_DEF","const"],["FONTS","const"],["isHex","const"],["cfgMerge","fn"],["SIDE_STYLES","const"],["BTN_STYLES","const"],["CARD_STYLES","const"],["PATTERNS","const"],["ROW_STYLES","const"],["SUM_SECTIONS","const"],["TBL_COLS","const"],["sumOrder","const"],["routeIco","const"],["isImg","const"],["brandMark","const"],["WORDS_ORIG","const"],["PRESETS","const"],["FEATS","const"],["feat","const"],["ROUTE_FEAT","const"],["CFG","let"],["hx","const"],["mixHex","const"],["lum","const"],["cfgCss","fn"],["applyCfg","fn"],["loadCfg","fn"],["orderedRoutes","const"],["onFilter","fn"],["lastAct","let"],["applyWords","fn"],["wordsObs","const"],["purgeExpiredBin","fn"],["hkSyncPendingTxns","fn"]],"summary":[["summaryPage","fn"],["summaryAOA","fn"]],"transactions":[["transactionsPage","fn"],["entryModal","fn"],["syncEntry","fn"]],"loans":[["LOAN_SIDES","const"],["loanPending","fn"],["loanKinds","const"],["loanPct","const"],["loanKey","const"],["personIds","const"],["loanSection","fn"],["loanKpi","fn"],["loansPage","fn"],["loanModal","fn"],["ensureLoanCat","fn"],["personModal","fn"],["loansAOA","fn"]],"cars":[["sortBiz","const"],["signCls","const"],["bizErrBox","fn"],["carRows","const"],["bizStats","const"],["partnerNames","const"],["setupBox","const"],["dueHtml","const"],["carsTable","fn"],["carsPage","fn"],["stmtBtn","const"],["investCard","fn"],["profitCard","fn"],["partnerStatement","fn"],["listCard","fn"],["historyCard","const"],["paymentsCard","const"],["monthlyBizCard","fn"],["entryFormModal","fn"],["invModal","const"],["payModal","const"],["carExpRow","const"],["carShareRow","const"],["carModal","fn"],["updateCarPreview","fn"],["readCarForm","fn"],["carPayBlock","fn"],["carView","fn"],["cpayModal","fn"],["saveEntry","fn"],["carsAOA","fn"],["investAOA","fn"],["entriesAOA","const"],["profitAOA","fn"],["monthlyBizAOA","fn"],["carPaymentsAOA","fn"],["bizSheets","const"]],"categories":[["categoriesPage","fn"]],"bin":[["BIN_TABLES","const"],["BIN_LABEL","const"],["binItems","fn"],["binPage","fn"]],"activity":[["loadActivity","fn"],["activityPage","fn"]],"admin":[["adminCall","fn"],["loadAdmin","fn"],["PERM_LABEL","const"],["permPages","const"],["routeName","const"],["permSummary","fn"],["permFields","fn"],["syncPermBox","fn"],["readPerms","fn"],["adminPage","fn"],["genPassword","fn"]],"data":[["DM_T","const"],["DM","const"],["dmCars","const"],["dmText","fn"],["dmLoad","fn"],["dmSync","fn"],["dmShown","fn"],["dmRes","fn"],["dmPage","fn"],["dmField","fn"],["dmModal","fn"]],"site":[["sitePage","fn"],["siteRead","fn"],["sitePreview","const"],["loadSiteHist","fn"]],"settings":[["buildBackup","fn"],["backupAge","fn"],["settingsPage","fn"]]}</script>
+<script type="text/plain" id="src-manifest">{"core":[["esc","const"],["num","const"],["HIDE","let"],["MASK","const"],["fmt","fn"],["fmtc","const"],["fmtDate","fn"],["sb","const"],["S","const"],["store","const"],["$","const"],["ICONS","const"],["ico","const"],["ROUTES","const"],["toast","fn"],["modal","fn"],["closeModal","fn"],["cssVar","fn"],["applyTheme","fn"],["isDark","fn"],["summaryStartYM","fn"],["visibleCats","const"],["catMap","const"],["enrich","fn"],["expIncRows","fn"],["kindRows","fn"],["isAdmin","const"],["isViewer","const"],["canEdit","const"],["PERM_KEYS","const"],["userPerms","const"],["can","const"],["permHidden","const"],["permCardHidden","const"],["PERM_ACTS","const"],["PERM_MSG","const"],["blockedPerm","const"],["applyPerms","fn"],["friendlyErr","const"],["KEEP","const"],["visibleRoutes","const"],["rLabel","const"],["LOGIN_DOMAIN","const"],["loginName","const"],["money","const"],["download","fn"],["saveSheets","fn"],["fetchAllTxns","fn"],["loadBiz","fn"],["loadAll","fn"],["renderLogin","fn"],["renderPasswordRecovery","fn"],["renderBlocked","fn"],["routeFromHash","fn"],["shell","fn"],["renderApp","fn"],["queueChart","fn"],["drawCharts","fn"],["monthlyChartHTML","fn"],["kv","const"],["kpi","const"],["emptyBox","const"],["filterBar","fn"],["filterRows","fn"],["tableBlock","fn"],["registerResults","fn"],["refreshResults","fn"],["isStandalone","fn"],["installSteps","fn"],["logAct","fn"],["carLabel","const"],["modalHead","const"],["confirmModal","fn"],["showErr","fn"],["FORMS","const"],["ledgerAOA","fn"],["exportAll","fn"],["exportPage","fn"],["ACTIONS","const"],["CFG_DEF","const"],["COLOR_DEF","const"],["FONTS","const"],["isHex","const"],["cfgMerge","fn"],["SIDE_STYLES","const"],["BTN_STYLES","const"],["CARD_STYLES","const"],["PATTERNS","const"],["ROW_STYLES","const"],["SUM_SECTIONS","const"],["TBL_COLS","const"],["sumOrder","const"],["routeIco","const"],["isImg","const"],["brandMark","const"],["WORDS_ORIG","const"],["PRESETS","const"],["FEATS","const"],["feat","const"],["ROUTE_FEAT","const"],["CFG","let"],["hx","const"],["mixHex","const"],["lum","const"],["cfgCss","fn"],["applyCfg","fn"],["loadCfg","fn"],["orderedRoutes","const"],["onFilter","fn"],["lastAct","let"],["applyWords","fn"],["wordsObs","const"],["purgeExpiredBin","fn"],["hkSyncPendingTxns","fn"]],"summary":[["dashboardPage","fn"],["summaryPage","fn"],["summaryAOA","fn"]],"transactions":[["transactionsPage","fn"],["entryModal","fn"],["syncEntry","fn"]],"loans":[["LOAN_SIDES","const"],["loanPending","fn"],["loanKinds","const"],["loanPct","const"],["loanKey","const"],["personIds","const"],["loanSection","fn"],["loanKpi","fn"],["loansPage","fn"],["loanModal","fn"],["ensureLoanCat","fn"],["personModal","fn"],["loansAOA","fn"]],"cars":[["sortBiz","const"],["signCls","const"],["bizErrBox","fn"],["carRows","const"],["bizStats","const"],["partnerNames","const"],["setupBox","const"],["dueHtml","const"],["carsTable","fn"],["carsPage","fn"],["stmtBtn","const"],["investCard","fn"],["profitCard","fn"],["partnerStatement","fn"],["listCard","fn"],["historyCard","const"],["paymentsCard","const"],["monthlyBizCard","fn"],["entryFormModal","fn"],["invModal","const"],["payModal","const"],["carExpRow","const"],["carShareRow","const"],["carModal","fn"],["updateCarPreview","fn"],["readCarForm","fn"],["carPayBlock","fn"],["carView","fn"],["cpayModal","fn"],["saveEntry","fn"],["carsAOA","fn"],["investAOA","fn"],["entriesAOA","const"],["profitAOA","fn"],["monthlyBizAOA","fn"],["carPaymentsAOA","fn"],["bizSheets","const"]],"categories":[["categoriesPage","fn"]],"bin":[["BIN_TABLES","const"],["BIN_LABEL","const"],["binItems","fn"],["binPage","fn"]],"activity":[["loadActivity","fn"],["activityPage","fn"]],"admin":[["adminCall","fn"],["loadAdmin","fn"],["PERM_LABEL","const"],["permPages","const"],["routeName","const"],["permSummary","fn"],["permFields","fn"],["syncPermBox","fn"],["readPerms","fn"],["adminPage","fn"],["genPassword","fn"]],"data":[["DM_T","const"],["DM","const"],["dmCars","const"],["dmText","fn"],["dmLoad","fn"],["dmSync","fn"],["dmShown","fn"],["dmRes","fn"],["dmPage","fn"],["dmField","fn"],["dmModal","fn"]],"site":[["sitePage","fn"],["siteRead","fn"],["sitePreview","const"],["loadSiteHist","fn"]],"settings":[["buildBackup","fn"],["backupAge","fn"],["settingsPage","fn"]]}</script>
 
 <script type="text/plain" id="src-page-summary">
 /* summary */
+function dashboardPage() {
+  const rows = expIncRows();
+  const tot = L.totals(rows);
+  const opening = num(S.profile?.opening_balance);
+  const rec = loanPending('given');
+  const ret = loanPending('taken');
+  const dash = CFG.dashboard || {};
+  const dashLabel = (key, fallback) => esc((dash.labels || {})[key] || fallback);
+  const recent = (S.recentActivity || []).slice(0, 5);
+  const stockCount = (S.cars || []).filter(x => !x.deleted_at && !x.sale_date && num(x.sale_amount) <= 0).length;
+  const pendingLoanTotal = num(rec.total) + num(ret.total);
+  const recentHTML = recent.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Action</th><th>Details</th></tr></thead><tbody>${recent.map(x => `<tr><td>${esc(fmtDate(String(x.created_at || '').slice(0, 10)))}</td><td><span class="badge">${esc(x.action || 'Activity')} · ${esc(x.entity || '')}</span></td><td>${esc(x.summary || '')}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('No activity yet', 'Your latest actions will appear here.');
+  const canAdd = !isViewer() && can('add');
+  return `
+  <section class="card" style="margin-bottom:16px"><div class="card-b" style="padding:20px">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px"><div style="flex:1;min-width:180px"><h2 style="font-size:22px;color:var(--text);text-transform:none;letter-spacing:0">Welcome, ${esc(S.profile?.full_name || 'User')}</h2><p class="muted" style="margin:4px 0 0">Your business at a glance</p></div>${isAdmin() ? '<button class="btn" data-act="edit-dashboard">Edit Dashboard</button>' : ''}</div>
+    ${canAdd ? `<div class="grid g3" style="margin-bottom:16px">${dash.add_expense !== false ? `<button class="btn primary" data-act="add-entry" data-direction="out" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_expense','Add Expense')}</button>` : ''}${dash.add_loan !== false ? `<button class="btn primary" data-act="loan-add" data-side="given" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_loan','Add Loan')}</button>` : ''}${dash.add_car !== false ? `<button class="btn primary" data-act="car-add" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_car','Add Car')}</button>` : ''}</div>` : ''}
+    <div class="grid g3">${dash.total_balance !== false && !permCardHidden('total_balance') ? kpi(dashLabel('total_balance','Total Balance'), fmtc(opening + tot.net)) : ''}${dash.pending_loans !== false && !permCardHidden('pending_loans') ? kpi(dashLabel('pending_loans','Pending Loans'), fmtc(pendingLoanTotal)) : ''}${dash.cars_stock !== false && !permCardHidden('cars_stock') ? kpi(dashLabel('cars_stock','Cars in Stock'), String(stockCount)) : ''}</div>
+  </div></section>
+  ${dash.recent_activity !== false && !permCardHidden('recent_activity') ? `<section class="card" style="margin-bottom:16px"><div class="card-h"><h2>${dashLabel('recent_activity','Recent Activity')}</h2></div><div class="card-b">${recentHTML}</div></section>` : ''}
+  `;
+}
+
 function summaryPage() {
   const rows = expIncRows();
   const tot = L.totals(rows);
@@ -2261,25 +2298,6 @@ function summaryPage() {
   const body = sumOrder().filter((k) => !hidden.includes(k)).map((k) => parts[k]()).join('');
 
   return `
-  <section class="card" style="margin-bottom:16px">
-    <div class="card-b" style="padding:20px">
-      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-        <div style="flex:1;min-width:180px"><h2 style="font-size:22px;color:var(--text);text-transform:none;letter-spacing:0">Welcome, ${esc(S.profile?.full_name || 'User')}</h2><p class="muted" style="margin:4px 0 0">Your business at a glance</p></div>
-        ${isAdmin() ? '<button class="btn" data-act="edit-dashboard">Edit Dashboard</button>' : ''}
-      </div>
-      <div class="grid g3" style="margin-bottom:16px">
-        ${dash.add_expense !== false ? `<button class="btn primary" data-act="add-entry" data-direction="out" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_expense','Add Expense')}</button>` : ''}
-        ${dash.add_loan !== false ? `<button class="btn primary" data-act="loan-add" data-side="given" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_loan','Add Loan')}</button>` : ''}
-        ${dash.add_car !== false ? `<button class="btn primary" data-act="car-add" style="min-height:54px;font-size:15px">＋ ${dashLabel('add_car','Add Car')}</button>` : ''}
-      </div>
-      <div class="grid g3">
-        ${dash.total_balance !== false && !permCardHidden('total_balance') ? kpi(dashLabel('total_balance','Total Balance'), fmtc(opening + tot.net)) : ''}
-        ${dash.pending_loans !== false && !permCardHidden('pending_loans') ? kpi(dashLabel('pending_loans','Pending Loans'), fmtc(pendingLoanTotal)) : ''}
-        ${dash.cars_stock !== false && !permCardHidden('cars_stock') ? kpi(dashLabel('cars_stock','Cars in Stock'), String(stockCount)) : ''}
-      </div>
-    </div>
-  </section>
-  ${dash.recent_activity !== false && !permCardHidden('recent_activity') ? `<section class="card" style="margin-bottom:16px"><div class="card-h"><h2>${dashLabel('recent_activity','Recent Activity')}</h2></div><div class="card-b">${recentHTML}</div></section>` : ''}
   <section class="card" style="margin-bottom:16px">
     <div class="card-h"><h2>Today's Summary</h2></div>
     <div class="card-b"><div class="grid g3">
