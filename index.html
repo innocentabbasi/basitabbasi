@@ -4949,17 +4949,39 @@ async password(form) {
   }
   function hkApplyQueuedMutation(rows, item, targetUrl) {
     if (item.table !== hkTableFromUrl(targetUrl)) return rows;
-    var bodyRows = hkPayloadRows(item.body), matched = rows.filter(function (r) { return hkFilterMatch(r, item.url); });
+    var bodyRows = hkPayloadRows(item.body);
     if (item.method === 'POST') {
       bodyRows.forEach(function (r) {
+        if (!hkFilterMatch(r, targetUrl)) return;
         var key = hkConflictKey(item.table), at = rows.findIndex(function (x) { return x[key] != null && String(x[key]) === String(r[key]); });
         if (at >= 0) rows[at] = Object.assign({}, rows[at], r); else rows.push(r);
       });
     } else if (item.method === 'PATCH') {
-      rows = rows.map(function (r) { return hkFilterMatch(r, item.url) ? Object.assign({}, r, bodyRows[0] || {}) : r; });
+      rows = rows.map(function (r) { return hkFilterMatch(r, item.url) && hkFilterMatch(r, targetUrl) ? Object.assign({}, r, bodyRows[0] || {}) : r; });
     } else if (item.method === 'DELETE') {
-      rows = rows.filter(function (r) { return !hkFilterMatch(r, item.url); });
+      rows = rows.filter(function (r) { return !(hkFilterMatch(r, item.url) && hkFilterMatch(r, targetUrl)); });
     }
+    return rows;
+  }
+  function hkShapeOfflineRows(rows, url, headers) {
+    var u = new URL(url), order = u.searchParams.get('order'), limit = Number(u.searchParams.get('limit') || 0), offset = Number(u.searchParams.get('offset') || 0);
+    if (order) {
+      var terms = order.split(',');
+      rows.sort(function (a, b) {
+        for (var term of terms) {
+          var bits = term.split('.'), key = bits[0], desc = bits[1] === 'desc', av = a[key], bv = b[key];
+          if (av == null && bv != null) return desc ? 1 : -1;
+          if (av != null && bv == null) return desc ? -1 : 1;
+          if (av < bv) return desc ? 1 : -1;
+          if (av > bv) return desc ? -1 : 1;
+        }
+        return 0;
+      });
+    }
+    var range = headers && headers.get('range');
+    if (range && /^\\d+-\\d+$/.test(range)) { var rr = range.split('-').map(Number); return rows.slice(rr[0], rr[1] + 1); }
+    if (offset) rows = rows.slice(offset);
+    if (limit > 0) rows = rows.slice(0, limit);
     return rows;
   }
   async function hkQueueRestMutation(url, method, headers, bodyText) {
@@ -5109,10 +5131,8 @@ async password(form) {
           var queuedRest = await hkRestQueueRead();
           queuedRest.forEach(function (item) { if (item.table === table) parsed = hkApplyQueuedMutation(parsed, item, url); });
           var localTable = await idbGet(hkTableCacheKey(cacheScope, table));
-          if (Array.isArray(localTable)) {
-            var filtered = localTable.filter(function (r) { return hkFilterMatch(r, url); });
-            if (filtered.length || !parsed.length) parsed = filtered;
-          }
+          if (Array.isArray(localTable)) parsed = hkShapeOfflineRows(localTable.filter(function (r) { return hkFilterMatch(r, url); }), url, h);
+          else parsed = hkShapeOfflineRows(parsed, url, h);
           cachedBody = JSON.stringify(parsed);
         }
       } catch (overlayErr) { console.warn('Offline cache overlay skipped', overlayErr); }
