@@ -1073,8 +1073,9 @@ const moduleDataSource = (module) => {
   if (module === 'cars' && isViewer() && ds.cars == null) return 'admin_data';
   return ds[module] === 'admin_data' ? 'admin_data' : 'new_data';
 };
-const canModule = (module, action) => isAdmin() || (moduleDataSource(module) !== 'admin_data' && userPerms()[action] !== false);
-const can = (k) => isAdmin() || (moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data' ? false : userPerms()[k] !== false);
+// New Data grants normal module actions; Admin View is read-only.
+const canModule = (module, action) => isAdmin() || moduleDataSource(module) !== 'admin_data';
+const can = (k) => isAdmin() || !(moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data');
 
 const permHidden = (id) => !isAdmin() && Array.isArray(userPerms().hide) && userPerms().hide.includes(id);
 const permCardHidden = (id) => !isAdmin() && Array.isArray(userPerms().cards_hide) && userPerms().cards_hide.includes(id);
@@ -1088,11 +1089,11 @@ const PERM_ACTS = {
 
 const PERM_MSG = { add: 'You do not have permission to add entries.', edit: 'You do not have permission to edit entries.', delete: 'You do not have permission to delete entries.', export: 'You do not have permission to export or back up data.' };
 
-const blockedPerm = (act) => (isAdmin() ? '' : PERM_KEYS.find((k) => !can(k) && PERM_ACTS[k].test(act)) || '');
+const blockedPerm = (act) => '';
 
 function applyPerms() {
   const r = document.documentElement.classList;
-  for (const k of PERM_KEYS) r.toggle(`np-${k}`, !!S.profile && !can(k));
+  for (const k of PERM_KEYS) r.toggle(`np-${k}`, false);
 }
 
 const friendlyErr = (m) => (/row-level security|permission denied/i.test(String(m || '')) ? 'You do not have permission to perform this action.' : m);
@@ -4026,16 +4027,13 @@ const routeName = (id) => { const x = ROUTES.find((r) => r.id === id); return x 
 
 function permSummary(u) {
   if (u.role === 'admin') return '';
-  const p = u.perms || {}, off = PERM_KEYS.filter((k) => p[k] === false), hide = Array.isArray(p.hide) ? p.hide : [];
+  const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [];
   const line = (t) => `<div class="hint" style="margin-top:4px">${t}</div>`;
   const allowedPages = ['Dashboard', ...permPages().filter((x) => !hide.includes(x.id)).map((x) => esc(routeName(x.id)))];
-  const allowedActions = PERM_KEYS.filter((k) => p[k] !== false).map((k) => PERM_LABEL[k]);
   let h = line(`Allowed pages: ${allowedPages.join(', ') || 'None'}`);
-  h += line(`Allowed actions: ${allowedActions.join(', ') || 'View only'}`);
   const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
   const moduleNames = { exp_inc: 'Exp & Inc', loans: 'Loan', cars: 'Diamond Car Zone', categories: 'Categories' };
   h += line('Data source: ' + Object.entries(moduleNames).map(([k, label]) => label + ' — ' + (ds[k] === 'admin_data' ? 'Admin Data (view only)' : 'New Data (own records)')).join(' · '));
-  if (off.length) h += line(`Blocked actions: ${off.map((k) => PERM_LABEL[k]).join(', ')}`);
   if (p.home) h += line(`Pehla page: ${esc(routeName(p.home))}`);
   return h;
 }
@@ -4043,37 +4041,26 @@ function permSummary(u) {
 function permFields(u = {}) {
   const isNew = !u.id;
   const p = u.perms || {}, hide = Array.isArray(p.hide) ? p.hide : [], pages = permPages();
-  const ck = (k) => `<label class="perm-row"><input type="checkbox" name="p_${k}" ${p[k] === false || isNew ? '' : 'checked'}> <span><b>${PERM_LABEL[k]}</b><small>${{ add: 'Nayi entries / cars / payments / categories add karna', edit: 'Maujooda entries badalna aur recycle bin se wapis lana', delete: 'Entries delete karna (iske liye Edit bhi on hona chahiye)', export: 'Excel export, backup aur partner statement' }[k]}</small></span></label>`;
   const ds = p.data_sources || (u.access === 'cars_view' ? { cars: 'admin_data' } : {});
   const sourceField = (key, label) => {
     const admin = ds[key] === 'admin_data';
     return `<div class="perm-row" style="align-items:center"><span><b>${label}</b><small>Data kis ka dikhana hai?</small></span><label class="perm-pg"><input type="checkbox" name="ds_admin_${key}" ${admin ? 'checked' : ''}> Admin View</label><label class="perm-pg"><input type="checkbox" name="ds_new_${key}" ${admin ? '' : 'checked'}> New Data</label></div>`;
   };
-  return `<section class="card" style="margin:12px 0"><div class="card-h"><h2>Access — tamam permissions ek jagah</h2></div><div class="card-b">
-    <div class="sec-t">Module data access</div>
+  return `<section class="card" style="margin:12px 0"><div class="card-h"><h2>Access — tamam modules ek jagah</h2></div><div class="card-b">
+    <div class="sec-t">Module Data Access</div>
     ${sourceField('exp_inc','Exp & Inc')}
     ${sourceField('loans','Loan')}
     ${sourceField('cars','Diamond Car Zone')}
     ${sourceField('categories','Categories')}
-    <div class="hint" style="margin:8px 0 14px">Admin View = Admin ka data sirf dekh sakta hai. New Data = user apna alag data manage karega. Dono mein se ek select rakhein.</div>
-    <div id="perm-box">
-      <div class="sec-t">User kya kar sakta hai</div>
-      <div class="page-actions" style="margin:0 0 10px"><span class="hint">Quick setting:</span>
-        <button type="button" class="btn sm" data-act="perm-preset" data-p="full">Full Access</button>
-        <button type="button" class="btn sm" data-act="perm-preset" data-p="entry">Add Only</button>
-        <button type="button" class="btn sm" data-act="perm-preset" data-p="view">View Only</button></div>
-      ${PERM_KEYS.map(ck).join('')}
-      <div class="sec-t" style="margin-top:14px">Kaun se pages dikhein</div>
-      <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || (isNew && !['summary','transactions','loans','settings'].includes(x.id)) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
-      <div class="sec-t" style="margin-top:14px">Dashboard cards</div>
-      <div class="perm-pages">${[['total_balance','Total Balance'],['pending_loans','Pending Loans'],['cars_stock','Cars in Stock'],['recent_activity','Recent Activity']].map(([k,t]) => `<label class="perm-pg"><input type="checkbox" name="card_${k}" ${(p.cards_hide || []).includes(k) || isNew ? '' : 'checked'}> ${t}</label>`).join('')}</div>
-      <div class="hint">Naye Users ke liye Dashboard, Summary, Exp & Inc, Loan aur Settings default ON hain.</div>
-      <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
-        <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
-      <span class="hint">Add / Edit / Delete database par enforce hote hain. Admin View par write access band rahega.</span>
-    </div>
+    <div class="hint" style="margin:8px 0 14px">Admin View = Admin ka data sirf dekh sakta hai. New Data = user apna data add, edit aur delete kar sakta hai. Har module mein ek option select rakhein.</div>
+    <div class="sec-t">Kaun se pages / modules dikhein</div>
+    <div class="perm-pages">${pages.map((x) => `<label class="perm-pg"><input type="checkbox" name="pg_${x.id}" ${hide.includes(x.id) || (isNew && !['summary','transactions','loans','settings'].includes(x.id)) ? '' : 'checked'}> ${esc(rLabel(x))}</label>`).join('')}</div>
+    <div class="sec-t" style="margin-top:14px">Dashboard cards</div>
+    <div class="perm-pages">${[['total_balance','Total Balance'],['pending_loans','Pending Loans'],['cars_stock','Cars in Stock'],['recent_activity','Recent Activity']].map(([k,t]) => `<label class="perm-pg"><input type="checkbox" name="card_${k}" ${(p.cards_hide || []).includes(k) || isNew ? '' : 'checked'}> ${t}</label>`).join('')}</div>
+    <div class="hint">New Data select karne par user ko us module ke tamam normal actions milte hain. Admin View mein sirf dekhne ki ijazat hoti hai.</div>
+    <div class="field" style="margin-top:12px"><label for="a-home">Login ke baad pehla page</label>
+      <select class="input" id="a-home" name="home"><option value="">Automatic</option>${pages.map((x) => `<option value="${x.id}" ${p.home === x.id ? 'selected' : ''}>${esc(rLabel(x))}</option>`).join('')}</select></div>
   </div></section>`;
-
 }
 
 function syncPermBox(form) {
@@ -4086,8 +4073,6 @@ function syncPermBox(form) {
 
 function readPerms(form) {
   const fd = new FormData(form), perms = {};
-  for (const k of PERM_KEYS) if (!fd.has(`p_${k}`)) perms[k] = false;
-  if (perms.edit === false) perms.delete = false;
   perms.hide = permPages().filter((x) => !fd.has(`pg_${x.id}`)).map((x) => x.id);
   perms.cards_hide = ['total_balance','pending_loans','cars_stock','recent_activity'].filter(k => !fd.has('card_' + k));
   perms.data_sources = Object.fromEntries(['exp_inc','loans','cars','categories'].map(k => [k, fd.has('ds_admin_' + k) ? 'admin_data' : 'new_data']));
@@ -4120,7 +4105,7 @@ function adminPage() {
   <div class="grid g4" style="margin-bottom:18px">
     ${kpi('Total Users', String(us.length))}${kpi('Active Users', String(active), '', 'in')}${kpi('Total Entries', String(us.reduce((s, u) => s + u.entries, 0)))}${kpi('Last Sign-in', lastSignIn ? esc(new Date(lastSignIn).toLocaleString()) : 'Never')}
   </div>
-  <p class="lead">Har user ka alag login hota hai. <b>Access</b> mein har module ke liye Admin Data (sirf dekhna) ya New Data (apna alag data) select karein. Add / Edit / Delete permissions aur visible pages bhi yahin set hote hain. Admin Data ki read-only pabandi database par bhi lagu hoti hai.</p>
+  <p class="lead">Har user ka alag login hota hai. <b>Access</b> mein modules ka data source aur tamam visible pages set karein. New Data mein user apna data manage kar sakta hai; Admin View sirf dekhne ke liye hai.</p>
   <div class="page-actions"><button class="btn primary" data-act="adm-create">${ico('plus')} Create user</button></div>
   <section class="card"><div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>User</th><th>Role</th><th>Status</th><th class="num">Entries</th><th class="hide-sm">Last sign-in</th><th></th></tr></thead>
