@@ -1090,20 +1090,13 @@ const friendlyErr = (m) => (/row-level security|permission denied/i.test(String(
 
 const KEEP = ['settings', 'admin', 'site'];
 
-const visibleRoutes = () => {
-  if (isViewer()) {
-    ensureViewerPartnerRoute();
-    // Always expose the dedicated Abdul Wahab page to this view-only account.
-    let partnerRoute = ROUTES.find((x) => x.id === 'ptabdulwahab');
-    if (!partnerRoute) {
-      partnerRoute = { id: 'ptabdulwahab', label: 'Abdul Wahab', title: 'Abdul Wahab', icon: 'users', partner: true };
-      ROUTES.push(partnerRoute);
-    }
-    const allowed = new Set(['dashboard', 'ptabdulwahab']);
-    return ROUTES.filter((x) => allowed.has(x.id));
-  }
-  return orderedRoutes().filter((x) => x.id === 'dashboard' || ((!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]))));
-};
+const visibleRoutes = () => orderedRoutes().filter((x) =>
+  x.id === 'dashboard' ||
+  ((!x.admin || isAdmin()) &&
+   !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
+   !(permHidden(x.id) && x.id !== 'dashboard') &&
+   (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))
+);
 
 const rLabel = (x) => (CFG.menu[x.id] && CFG.menu[x.id].label) || x.label;
 
@@ -1218,15 +1211,12 @@ async function loadAll() {
   const loadingName = S.profile?.full_name || S.user?.user_metadata?.full_name || CFG.name || S.user?.email || 'User';
   const welcomeLogo = (src, label) => isImg(src) ? `<img src="${src}" alt="${esc(label)} logo">` : `<div class="hk-welcome-placeholder"><span>BA</span></div>`;
   S.ui.welcomeShown = true;
-  $('#app').innerHTML = `<div class="hk-welcome"><div class="hk-welcome-inner">
-    <div class="hk-welcome-logos">
-      <div class="hk-welcome-logo">${welcomeLogo(CFG.shop_logo, CFG.shop_name || 'Shop')}<div>${esc(CFG.shop_name || 'Shop')}</div></div>
-      <div class="hk-welcome-logo">${welcomeLogo(CFG.showroom_logo, CFG.showroom_name || 'Showroom')}<div>${esc(CFG.showroom_name || 'Showroom')}</div></div>
+  $('#app').innerHTML = `<div class="boot" style="min-height:100vh;display:grid;place-items:center;gap:14px">
+    <div style="display:grid;justify-items:center;gap:14px">
+      <div class="spinner"></div>
+      <div style="font-size:16px;font-weight:600;color:var(--muted)">Loading...</div>
     </div>
-    <h1 id="hk-loading-title">${esc(CFG.welcome_text || 'Welcome')}${CFG.welcome_name !== false ? ', ' + esc(loadingName) : ''}</h1>
-    <p style="color:rgba(255,255,255,.82);margin:0 0 18px">Hisab Kitab is getting ready…</p>
-    <div class="spinner" style="margin:auto;border-color:rgba(255,255,255,.25);border-top-color:#fff"></div>
-  </div></div>`;
+  </div>`;
   try {
     await hkSyncPendingTxns();
     const queueKey = 'hk-pending-txns-' + S.user.id;
@@ -1335,7 +1325,18 @@ function renderLogin(msg = '') {
     </div>
     <div class="login-form">
       <form class="login-card" data-form="login" novalidate>
+        <div style="display:flex;justify-content:center;align-items:flex-start;gap:14px;margin:0 0 20px;text-align:center">
+          <div style="flex:1;min-width:0">
+            ${isImg(CFG.shop_logo) ? `<img src="${CFG.shop_logo}" alt="Shop logo" style="width:62px;height:62px;object-fit:contain;border-radius:12px">` : `<div class="brand" style="justify-content:center;padding:0;width:62px;height:62px;margin:auto;border-radius:12px;background:var(--soft);color:var(--brand)">BA</div>`}
+            <div style="font-size:12px;font-weight:700;margin-top:6px">${esc(CFG.shop_name || 'Shop')}</div>
+          </div>
+          <div style="flex:1;min-width:0">
+            ${isImg(CFG.showroom_logo) ? `<img src="${CFG.showroom_logo}" alt="Showroom logo" style="width:62px;height:62px;object-fit:contain;border-radius:12px">` : `<div class="brand" style="justify-content:center;padding:0;width:62px;height:62px;margin:auto;border-radius:12px;background:var(--soft);color:var(--brand)">BA</div>`}
+            <div style="font-size:12px;font-weight:700;margin-top:6px">${esc(CFG.showroom_name || 'Showroom')}</div>
+          </div>
+        </div>
         <h1>Sign in</h1>
+        <p class="muted" style="margin:4px 0 8px;text-align:center;font-weight:600">Welcome to Basit Ali Abbasi Official.</p>
         <p class="muted" style="margin:0 0 22px">Use the username (or email) and password given by your admin.</p>
         ${msg ? `<div class="err">${esc(msg)}</div>` : '<div id="login-err"></div>'}
         <div class="field"><label for="l-email">Username or email</label><input class="input" id="l-email" name="email" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required></div>
