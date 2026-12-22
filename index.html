@@ -1029,7 +1029,7 @@ const KEEP = ['settings', 'admin', 'site'];
 
 const visibleRoutes = () => (isViewer()
   ? ROUTES.filter((x) => x.id === 'dashboard' || x.id === 'cars' || (x.partner && x.id === 'ptabdulwahab'))
-  : orderedRoutes().filter((x) => (!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]))));
+  : orderedRoutes().filter((x) => x.id === 'dashboard' || ((!x.admin || isAdmin()) && !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) && !(permHidden(x.id) && !KEEP.includes(x.id)) && (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))));
 
 const rLabel = (x) => (CFG.menu[x.id] && CFG.menu[x.id].label) || x.label;
 
