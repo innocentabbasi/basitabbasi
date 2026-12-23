@@ -1108,7 +1108,7 @@ const KEEP = ['settings', 'admin', 'site'];
 const visibleRoutes = () => orderedRoutes().filter((x) =>
   x.id === 'dashboard' ||
   ((x.id === 'abdulwahab' ? (isAdmin() || !permHidden('abdulwahab')) : (!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69'))) &&
-   !(x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69') &&
+   !(x.id === 'ptabdulwahab' && ['83352f3d-2df9-4576-838b-dd5e09cb3f69', '65eb96b2-f528-4155-8582-f6c4d6dbf879'].includes(S.user?.id)) &&
    !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
    !(permHidden(x.id) && x.id !== 'dashboard') &&
    (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))
