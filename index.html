@@ -1247,11 +1247,11 @@ async function loadAll() {
     const queueKey = 'hk-pending-txns-' + S.user.id;
     let queued = [];
     try { queued = JSON.parse(localStorage.getItem(queueKey) || '[]'); } catch { queued = []; }
-    const [p, c, t] = await Promise.all([
+    const [p, c, t] = await settleQuickly(() => Promise.all([
       sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
       sb.from('categories').select('*').order('sort').order('name'),
       fetchAllTxns(),
-    ]);
+    ]), 12000, 'Profile/categories/transactions load') || (() => { throw new Error('Server data request timed out. Please check internet and tap Try again.'); })();
     if (p.error) throw p.error;
     if (c.error) throw c.error;
     S.profile = p.data;
@@ -1288,10 +1288,10 @@ async function loadAll() {
       }
     } catch { /* ignore malformed local queue */ }
     enrich();
-    await loadBiz();
-    const recentResult = await sb.from('activity_log').select('*').order('created_at', { ascending: false }).limit(5);
-    S.recentActivity = recentResult.error ? [] : (recentResult.data || []);
-    if (store.get('hk-bin-auto-30') !== '0') await purgeExpiredBin();
+    await settleQuickly(() => loadBiz(), 10000, 'Business data load');
+    const recentResult = await settleQuickly(() => sb.from('activity_log').select('*').order('created_at', { ascending: false }).limit(5), 5000, 'Recent activity load');
+    S.recentActivity = recentResult?.error ? [] : (recentResult?.data || []);
+    if (store.get('hk-bin-auto-30') !== '0') await settleQuickly(() => purgeExpiredBin(), 3000, 'Recycle bin cleanup');
     try {
       localStorage.setItem('hk-offline-snapshot-' + S.user.id, JSON.stringify({
         saved_at: new Date().toISOString(), profile: S.profile, cats: S.cats, txns: S.txns,
