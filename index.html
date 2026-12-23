@@ -1083,7 +1083,7 @@ const moduleDataSource = (module) => {
 const canModule = (module, action) => isAdmin() || moduleDataSource(module) !== 'admin_data';
 const can = (k) => isAdmin() || !(moduleForRoute[S.route] && moduleDataSource(moduleForRoute[S.route]) === 'admin_data');
 
-const permHidden = (id) => !isAdmin() && (id === 'abdulwahab' ? userPerms().abdulwahab !== true : (Array.isArray(userPerms().hide) && userPerms().hide.includes(id)));
+const permHidden = (id) => !isAdmin() && (id === 'abdulwahab' ? (S.user?.id !== '65eb96b2-f528-4155-8582-f6c4d6dbf879' && userPerms().abdulwahab !== true) : (Array.isArray(userPerms().hide) && userPerms().hide.includes(id)));
 
 const PERM_ACTS = {
   add: /^(add-entry|cat-quick-add|car-add|loan-add|inv-add|pay-add|cpay-add|cat-add)$/,
