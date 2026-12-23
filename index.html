@@ -1105,14 +1105,18 @@ const friendlyErr = (m) => (/row-level security|permission denied/i.test(String(
 
 const KEEP = ['settings', 'admin', 'site'];
 
-const visibleRoutes = () => orderedRoutes().filter((x) =>
-  x.id === 'dashboard' ||
-  ((x.id === 'abdulwahab' ? (isAdmin() || !permHidden('abdulwahab')) : (!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69'))) &&
-   x.id !== 'ptabdulwahab' &&
-   !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
-   !(permHidden(x.id) && x.id !== 'dashboard') &&
-   (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))
-);
+const visibleRoutes = () => orderedRoutes().filter((x) => {
+  // The middle, built-in Information page is the correct page for the current Abdul Wahab account.
+  // The old partner page at the end (ptabdulwahab) is incorrect and must stay hidden.
+  if (x.id === 'ptabdulwahab') return false;
+  if (x.id === 'dashboard') return true;
+  const isAbdulWahabInformation = x.id === 'abdulwahab' && S.user?.id === '65eb96b2-f528-4155-8582-f6c4d6dbf879';
+  if (isAbdulWahabInformation) return !ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]);
+  return (!x.admin || isAdmin()) &&
+    !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
+    !permHidden(x.id) &&
+    (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]));
+});
 
 const rLabel = (x) => x.id === 'abdulwahab' ? 'Information' : ((CFG.menu[x.id] && CFG.menu[x.id].label) || x.label);
 
