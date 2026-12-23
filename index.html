@@ -10,7 +10,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b6b5f">
-  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="manifest" href="manifest.webmanifest?v=56">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1108,7 +1108,7 @@ const KEEP = ['settings', 'admin', 'site'];
 const visibleRoutes = () => orderedRoutes().filter((x) =>
   x.id === 'dashboard' ||
   ((x.id === 'abdulwahab' ? (isAdmin() || !permHidden('abdulwahab')) : (!x.admin || isAdmin() || (x.partner && x.id === 'ptabdulwahab' && S.user?.id === '83352f3d-2df9-4576-838b-dd5e09cb3f69'))) &&
-   !(x.id === 'ptabdulwahab' && ['83352f3d-2df9-4576-838b-dd5e09cb3f69', '65eb96b2-f528-4155-8582-f6c4d6dbf879'].includes(S.user?.id)) &&
+   x.id !== 'ptabdulwahab' &&
    !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
    !(permHidden(x.id) && x.id !== 'dashboard') &&
    (!ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id])))
