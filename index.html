@@ -1187,7 +1187,7 @@ const allowedRoutes = () => orderedRoutes().filter((x) => {
 });
 
 const visibleRoutes = () => {
-  const list = allowedRoutes();
+  const list = allowedRoutes().filter((x) => x.id !== 'dashboard');
   const twin = list.some((x) => x.id !== 'abdulwahab' && String(rLabel(x)).trim().toLowerCase() === 'information');
   return twin ? list.filter((x) => x.id !== 'abdulwahab') : list;
 };
@@ -1446,7 +1446,7 @@ function renderLogin(msg = '') {
   $('#app').innerHTML = `
   <div class="login">
     <div class="login-art">
-      <div class="brand">${brandMark()}<span>${esc(CFG.name)}<small>${esc(CFG.tag)}</small></span></div>
+      <a href="#/dashboard" class="brand" data-act="nav" aria-label="Business Manager Home">${brandMark()}<span>${esc(CFG.name)}<small>${esc(CFG.tag)}</small></span></a>
       <div>
         <h2>${esc(CFG.login_title)}</h2>
         <p>${esc(CFG.login_text)}</p>
@@ -1524,7 +1524,7 @@ function renderBlocked(message = '') {
 function routeFromHash() {
   const routes = visibleRoutes();
   const myHome = !isAdmin() && userPerms().home;
-  const id = (location.hash || '').replace(/^#\/?/, '') || (myHome && routes.some((x) => x.id === myHome) ? myHome : routes.some((x) => x.id === CFG.home) ? CFG.home : routes[0].id);
+  const id = (location.hash || '').replace(/^#\/?/, '') || 'dashboard';
   const r = routes.find((x) => x.id === id);
   S.route = r ? r.id : routes[0].id;
 }
