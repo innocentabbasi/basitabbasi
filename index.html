@@ -1108,8 +1108,8 @@ const KEEP = ['settings', 'admin', 'site'];
 
 const allowedRoutes = () => orderedRoutes().filter((x) => {
   // The middle, built-in Information page is the correct page for the current Abdul Wahab account.
-  // The old partner page at the end (ptabdulwahab) is incorrect and must stay hidden.
-  if (x.id === 'ptabdulwahab') return false;
+  // Admins see the partner page (ptabdulwahab), not the built-in Information page.
+  if (x.id === 'abdulwahab' && isAdmin()) return false;
   if (x.id === 'dashboard') return true;
   const isAbdulWahabInformation = x.id === 'abdulwahab' && S.user?.id === '65eb96b2-f528-4155-8582-f6c4d6dbf879';
   if (isAbdulWahabInformation) return !ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]);
@@ -4492,7 +4492,7 @@ function sitePage() {
   const rng = (n, label, min, max, step) => `<div class="field"><label>${label}: <b id="o-${n}">${c[n]}</b></label><input type="range" name="${n}" min="${min}" max="${max}" step="${step}" value="${c[n]}"></div>`;
   const txt = (n, label, hint = '') => `<div class="field"><label>${label}</label><input class="input" name="${n}" value="${esc(c[n])}">${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
   const sec = (title, body) => `<section class="card" style="padding:18px;margin-bottom:16px"><h3 style="margin:0 0 14px">${title}</h3>${body}</section>`;
-  const menu = orderedRoutes().map((x, i) => { const m = c.menu[x.id] || {}; return `<tr><td>${routeIco(x)}</td>
+  const menu = orderedRoutes().filter((x) => x.id !== 'abdulwahab').map((x, i) => { const m = c.menu[x.id] || {}; return `<tr><td>${routeIco(x)}</td>
     <td><input class="input" name="ml_${x.id}" value="${esc(m.label || '')}" placeholder="${esc(x.label)}"></td>
     <td><div style="display:flex;gap:6px"><select class="input" name="mi_${x.id}" style="min-width:104px"><option value="">Original</option>${Object.keys(ICONS).map((k) => `<option value="${k}" ${m.icon === k ? 'selected' : ''}>${k}</option>`).join('')}</select><input class="input" name="me_${x.id}" value="${esc(m.emoji || '')}" placeholder="emoji" maxlength="8" style="width:76px" aria-label="Emoji"></div></td>
     <td><input class="input" type="number" min="1" max="30" name="mo_${x.id}" value="${i + 1}" style="width:76px"></td>
@@ -4540,7 +4540,7 @@ function sitePage() {
     ${col('login_bg', 'Login page background colour')}</div>`)}
   ${sec('Words (alfaaz badlein)', `<p class="hint" style="margin-top:0">Screen par ye lafz apne naam se badal jayenge (Urdu ya Roman Urdu bhi chalega). Excel files ke andar ke naam nahi badalte.</p><div class="grid g2">${Object.entries(WORDS_ORIG).map(([k, o]) => `<div class="field"><label>${o}</label><input class="input" name="w_${k}" value="${esc((c.words || {})[k] || '')}" placeholder="${o}"></div>`).join('')}</div>`)}
   ${sec('Defaults &amp; mobile', `<div class="grid g2">
-    <div class="field"><label>Login ke baad pehla page</label>${sel('home', [['', 'Automatic'], ...orderedRoutes().map((x) => [x.id, rLabel(x)])], c.home)}</div>
+    <div class="field"><label>Login ke baad pehla page</label>${sel('home', [['', 'Automatic'], ...orderedRoutes().filter((x) => x.id !== 'abdulwahab').map((x) => [x.id, rLabel(x)])], c.home)}</div>
     <div class="field"><label><input type="checkbox" name="bnav" ${c.bnav !== false ? 'checked' : ''}> Phone par neeche menu bar</label></div></div>`)}
   ${sec('Numbers, dates &amp; privacy', `<div class="grid g2">
     <div class="field"><label>Number commas</label>${sel('numfmt', [['intl', '100,000 (aam)'], ['indian', '1,00,000 (lakh / crore)']], c.numfmt)}</div>
