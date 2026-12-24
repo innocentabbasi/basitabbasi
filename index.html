@@ -1111,7 +1111,7 @@ const allowedRoutes = () => orderedRoutes().filter((x) => {
   // Admins see the partner page (ptabdulwahab), not the built-in Information page.
   if (x.id === 'abdulwahab' && isAdmin()) return false;
   if (x.id === 'dashboard') return true;
-  const isAbdulWahabInformation = x.id === 'abdulwahab' && S.user?.id === '65eb96b2-f528-4155-8582-f6c4d6dbf879';
+  const isAbdulWahabInformation = x.id === 'abdulwahab' && (S.user?.id === '65eb96b2-f528-4155-8582-f6c4d6dbf879' || userPerms().abdulwahab === true);
   if (isAbdulWahabInformation) return !ROUTE_FEAT[x.id] || feat(ROUTE_FEAT[x.id]);
   return (!x.admin || isAdmin()) &&
     !(CFG.menu[x.id] && CFG.menu[x.id].hidden && !KEEP.includes(x.id)) &&
@@ -1498,6 +1498,28 @@ function shell(content) {
   </div>`;
 }
 
+// A user's own investments: the database function returns only records under their full name.
+function myInfoPage() {
+  const uid = S.user.id, key = 'hk-myinfo-' + uid;
+  if (navigator.onLine && (S.myInfoUid !== uid || Date.now() - S.myInfoAt > 60000)) {
+    S.myInfoUid = uid; S.myInfoAt = Date.now();
+    sb.rpc('hk_my_investments', {}, { get: true }).then(({ data, error }) => {
+      if (error) { console.warn(error); return; }
+      try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) {}
+      if (S.route === 'abdulwahab') renderApp();
+    });
+  }
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+  if (!d) return emptyBox('Information', 'Record load ho raha hai. Agar kuch na aaye to admin se Information ki ijazat aur apna naam check karwayein.');
+  const sum = (l, k) => l.reduce((t, x) => t + Number(x[k] || 0), 0);
+  const card = (title, head, rows) => `<section class="card" style="margin-bottom:18px"><div class="card-h"><h2>${title}</h2></div>${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : emptyBox('No Records Yet', 'Abhi koi entry nahi.')}</section>`;
+  const log = (title, l) => card(title, '<th>Date</th><th class="num">Amount</th><th>Note</th>', l.map((x) => `<tr><td>${fmtDate(x.date)}</td><td class="num">${fmt(x.amount)}</td><td class="desc">${esc(x.note || '')}</td></tr>`));
+  return `<div class="grid g3" style="margin-bottom:18px">${kpi('Total Investment', money(sum(d.invest, 'amount')), '')}${kpi('Profit Earned', money(sum(d.cars, 'profit')), 'Sold gaariyan')}${kpi('Profit Paid', money(sum(d.paid, 'amount')), '')}</div>`
+    + card('Kis gaari mein laga hai', '<th>Gaari</th><th>Status</th><th class="num">Lagaya</th><th class="num">Profit</th>', d.cars.map((x) => `<tr><td>${esc(x.name || '')} ${esc(x.number || '')}<div class="muted">${fmtDate(x.date)}</div></td><td>${x.sold ? 'Sold' : 'In Stock'}</td><td class="num">${fmt(x.stake)}</td><td class="num">${x.sold ? fmt(x.profit) : '–'}</td></tr>`))
+    + log('Investment History', d.invest) + log('Profit Payments', d.paid);
+}
+
 function renderApp() {
   if (!S.user) return renderLogin();
   if (!S.profile || !S.profile.approved) return renderBlocked();
@@ -1507,7 +1529,7 @@ function renderApp() {
   const views = {
     dashboard: dashboardPage, summary: summaryPage, transactions: transactionsPage,
     cars: carsPage, loans: loansPage, categories: categoriesPage, admin: adminPage, data: dmPage, site: sitePage, settings: settingsPage,
-    bin: binPage, activity: activityPage, abdulwahab: informationPage,
+    bin: binPage, activity: activityPage, abdulwahab: myInfoPage,
   };
   const scrollY = window.scrollY;
   let body;
@@ -2150,11 +2172,14 @@ async function loadPartners() {
 }
 
 function partnerView() {
-  const p = (S.partners || []).find((x) => `pt${x.id}` === S.route);
+  let p = (S.partners || []).find((x) => `pt${x.id}` === S.route);
   if (!p) return emptyBox('Partner Page Not Found', 'Ask the administrator to review Partner Pages in Site Settings.');
   if (S.bizErr) return `<div class="err">${esc(S.bizErr)}</div>`;
-  const f = new Set(p.fields || []);
   const ps = L.partnerStats(S.invHist, S.payments, S.cars, S.carPay);
+  // Information page: the admin can pick or search any partner.
+  const picker = isAdmin() && (p.id === 'abdulwahab' || ptNorm(p.label) === 'information');
+  if (picker && S.infoName) p = { ...p, partner: S.infoName, label: S.infoName, note: ptNorm(S.infoName) === ptNorm(p.partner) ? p.note : '' };
+  const f = new Set(p.fields || []);
   const found = ps.partners.find((x) => x.key === L.pKey(p.partner)) || ps.partners.find((x) => ptNorm(x.name) === ptNorm(p.partner));
   const me = found || { name: p.partner, invested: 0, used: 0, saved: 0, earned: 0, paid: 0, remaining: 0 };
   const key = found ? found.key : L.pKey(p.partner);
@@ -2171,7 +2196,8 @@ function partnerView() {
   ].filter((x) => f.has(x[0]));
   const tbl = (head, rows, foot = '') => `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody>${foot ? `<tfoot>${foot}</tfoot>` : ''}</table></div>`;
   const card = (title, body) => `<section class="card" style="margin-bottom:18px"><div class="card-h"><h2>${title}</h2></div>${body}</section>`;
-  let h = `<p class="lead">${esc(p.label)} investment, vehicle allocation and profit overview.</p>`;
+  let h = `<p class="lead">${esc(p.partner)} investment, vehicle allocation and profit overview.</p>`;
+  if (picker) h = `<div class="field"><label for="info-pick">Partner ka naam chunein ya likhein</label><input class="input" id="info-pick" list="info-names" placeholder="${esc(p.partner)}" autocomplete="off"><datalist id="info-names">${ps.partners.map((x) => `<option value="${esc(x.name)}"></option>`).join('')}</datalist></div>` + h;
   if (!found) {
     const names = ps.partners.map((x) => esc(x.name)).join(', ');
     h += `<div class="err">No records were found for “${esc(p.partner)}”. Add this partner to an investment or vehicle share in Diamond Car Zone.${names ? ` Available partner names: <b>${names}</b>. If the name differs, update it under Site Settings → Partner Pages.` : ''}</div>`;
@@ -2209,6 +2235,12 @@ function partnerView() {
   if (found && feat('xlsx')) h += `<div class="page-actions"><button class="btn" data-act="partner-stmt" data-name="${esc(me.name)}">Partner Statement</button></div>`;
   return h;
 }
+
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'info-pick') return;
+  const hit = L.partnerStats(S.invHist, S.payments, S.cars, S.carPay).partners.find((x) => ptNorm(x.name) === ptNorm(e.target.value));
+  if (hit) { S.infoName = hit.name; renderApp(); }
+});
 
 const ptList = () => S.ptDraft || S.partners || [];
 
