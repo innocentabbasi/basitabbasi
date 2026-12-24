@@ -1460,7 +1460,6 @@ function renderLogin(msg = '') {
           <b style="font-size:17px;letter-spacing:.02em">Business Manager</b>
         </div>
         <h1>Sign in</h1>
-        <p class="muted" style="margin:4px 0 8px;text-align:center;font-weight:600">Welcome to Basit Ali Abbasi Official.</p>
         <p class="muted" style="margin:0 0 22px">Use the username (or email) and password given by your admin.</p>
         ${msg ? `<div class="err">${esc(msg)}</div>` : '<div id="login-err"></div>'}
         <div class="field"><label for="l-email">Username or email</label><input class="input" id="l-email" name="email" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required></div>
