@@ -1894,7 +1894,6 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.in
 
 window.addEventListener('appinstalled', () => { S.install = null; toast('App installed'); if (S.user && S.profile) renderApp(); });
 
-if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => { if (navigator.onLine) reg.update().catch(() => {}); }).catch(() => {}); });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#modal-root').firstChild) closeModal();
@@ -5397,6 +5396,10 @@ async password(form) {
     if (app) app.innerHTML = '<div style="padding:32px;font-family:system-ui"><h2>App load nahi ho saki</h2><p>' + String((e && e.message) || e).replace(/[<&]/g, ' ') + '</p><button onclick="location.reload()">Try Again</button></div>';
   });
 })();
+</script>
+<script>
+// Registered here, outside the app loader: the loader runs after the page "load" event, so waiting for it never registered offline support.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function (e) { console.error(e); });
 </script>
 </body>
 </html>
