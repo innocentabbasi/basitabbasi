@@ -4359,8 +4359,7 @@ async 'copy-cred'() {
     if (!content) return;
     const w = window.open('', '_blank');
     if (!w) return toast('Pop-up allow karein, phir dobara try karein.', 'error');
-    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Partner Statement</title><style>body{font:15px/1.6 Arial,sans-serif;padding:28px;white-space:pre-wrap}</style>
-</head><body>' + esc(content.textContent) + '</body></html>');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Partner Statement</title><style>body{font:15px/1.6 Arial,sans-serif;padding:28px;white-space:pre-wrap}</style></head><body>' + esc(content.textContent) + '</body></html>');
     w.document.close(); w.focus(); w.print();
   },
 });
