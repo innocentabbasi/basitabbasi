@@ -5511,5 +5511,65 @@ async password(form) {
 // Registered here, outside the app loader: the loader runs after the page "load" event, so waiting for it never registered offline support.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function (e) { console.error(e); });
 </script>
+<style id="theme-green">
+html:root:not([data-theme="light"]){--bg:#030c08!important;--card:#0a1a12!important;--text:#f1fff6!important;--muted:#a7c4b4!important;--line:#1d4a31!important;--soft:#0f2519!important;--brand:#22e07a!important;--brand-2:#12b85f!important;--brand-ink:#02160b!important;--side:#04120b!important;--side-text:#d3eadd!important;--side-active:#0d7a3f!important;color-scheme:dark}
+html:root[data-theme="light"]{--brand:#087a3e!important;--brand-2:#0a9a4f!important;--brand-ink:#fff!important;--side:#062015!important;--side-text:#d3eadd!important;--side-active:#0d7a3f!important;--line:#d3e8dc!important}
+html .card{border:1px solid var(--line);border-radius:16px}
+html:not([data-theme="light"]) .card{background:linear-gradient(145deg,#0d2418,#08140e);box-shadow:0 0 18px rgba(34,224,122,.08)}
+html .btn.primary{background:linear-gradient(135deg,var(--brand-2),var(--brand));border-color:var(--brand);color:var(--brand-ink)}
+html .side{border-right:1px solid var(--line)}
+html .nav a.active{border-radius:12px;box-shadow:0 0 14px rgba(34,224,122,.35)}
+html .brand{cursor:pointer}
+html .bnav{background:var(--side);border-top:1px solid var(--line)}
+html .bnav a{color:var(--side-text);min-height:52px}
+html .bnav a.active{color:#3dff94}
+</style>
+<script>
+document.addEventListener('click',function(e){
+  if(!e.target.closest('.brand'))return;
+  e.preventDefault();e.stopPropagation();
+  var a=document.querySelector('.side .nav a[href="#/dashboard"]');
+  if(a)a.click();else location.hash='#/dashboard';
+},true);
+</script>
+<style id="mobile-cards">
+.fab-add{display:none}
+@media (max-width:760px){
+ input,select,textarea{font-size:16px!important}
+ table.m-cards,table.m-cards tbody,table.m-cards tfoot,table.m-cards tr,table.m-cards td{display:block!important;width:auto!important;min-width:0!important}
+ table.m-cards{width:100%!important}
+ table.m-cards thead{display:none!important}
+ table.m-cards tr{border:1px solid var(--line);border-radius:14px;margin:0 0 10px;padding:8px 12px;background:var(--card)}
+ table.m-cards td{display:flex!important;justify-content:space-between;gap:12px;padding:4px 0!important;border:0!important;text-align:right!important;white-space:normal!important;overflow-wrap:anywhere;position:static!important}
+ table.m-cards td[data-label]::before{content:attr(data-label);color:var(--muted);text-align:left;flex:none}
+ table.m-cards td:not([data-label]){justify-content:flex-end;flex-wrap:wrap}
+ table.m-cards td:empty{display:none!important}
+ table.m-cards td .btn{min-width:44px;min-height:44px}
+ .fab-add{display:block;position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:25;min-height:52px;padding:0 20px;border:0;border-radius:26px;background:var(--brand);color:var(--brand-ink);font-weight:700}
+ body:not(:has(.shell)) .fab-add,body:has(.backdrop) .fab-add,body:has(.nav-open) .fab-add{display:none}
+}
+</style>
+<button type="button" class="fab-add">+ Add</button>
+<script>
+(function(){
+ function label(){
+  document.querySelectorAll('#app table, #modal-root table').forEach(function(t){
+   var h=t.tHead&&t.tHead.rows[t.tHead.rows.length-1]; if(!h)return;
+   var names=[].map.call(h.cells,function(c){return c.textContent.trim()});
+   t.classList.add('m-cards');
+   [].forEach.call(t.rows,function(r){
+    if(r.parentNode===t.tHead)return; var i=0;
+    [].forEach.call(r.cells,function(c){ if(c.colSpan===1&&names[i]&&c.dataset.label!==names[i])c.dataset.label=names[i]; i+=c.colSpan; });
+   });
+  });
+ }
+ new MutationObserver(label).observe(document.body,{childList:true,subtree:true}); label();
+ document.querySelector('.fab-add').addEventListener('click',function(){
+  var b=document.querySelector('#view [data-act="add-entry"]'); if(b){b.click();return;}
+  location.hash='#/transactions';
+  setTimeout(function(){var x=document.querySelector('#view [data-act="add-entry"]'); if(x)x.click();},600);
+ });
+})();
+</script>
 </body>
 </html>
