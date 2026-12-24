@@ -1522,7 +1522,8 @@ function renderBlocked(message = '') {
 }
 
 function routeFromHash() {
-  const routes = visibleRoutes();
+  // Dashboard stays routable as the app home even though its separate menu item is hidden.
+  const routes = allowedRoutes();
   const myHome = !isAdmin() && userPerms().home;
   const id = (location.hash || '').replace(/^#\/?/, '') || 'dashboard';
   const r = routes.find((x) => x.id === id);
